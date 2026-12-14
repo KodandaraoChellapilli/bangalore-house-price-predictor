@@ -51,8 +51,26 @@ export const getLocations = async (): Promise<string[]> => {
 export const predictPrice = async (
   payload: PredictionRequest,
 ): Promise<PredictionResponse> => {
-  const { data } = await api.post<PredictionResponse>('/predict', payload)
-  return data
+  try {
+    const { data } = await api.post<PredictionResponse>('/predict', payload)
+    return data
+  } catch (error) {
+    // Backward compatibility for older deployed backends that only expose /predict_home_price.
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      const { data } = await api.post<{ estimated_price: number }>('/predict_home_price', payload)
+      const estimated = Number(data.estimated_price)
+      return {
+        predicted_price: estimated,
+        estimated_price: estimated,
+        currency: 'INR',
+        unit: 'lakhs',
+        model_version: 'legacy-backend',
+        prediction_timestamp_utc: new Date().toISOString(),
+        validation: { status: 'ok' },
+      }
+    }
+    throw error
+  }
 }
 
 export const getModelInfo = async (): Promise<ModelInfoResponse> => {
