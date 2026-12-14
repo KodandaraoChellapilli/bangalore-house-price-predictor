@@ -6,6 +6,7 @@ import {
   cancelSubscription,
   completeSimulatedCheckout,
   createCheckoutSession,
+  getHealthStatus,
   getBillingConfig,
   getBillingHistory,
   getCheckoutStatus,
@@ -40,16 +41,16 @@ const FALLBACK_PLANS: Plan[] = [
   },
 ]
 
-const LOCAL_BILLING_KEY = 'estateiq.localBilling'
-
-const buildDefaultLocalBilling = (): BillingHistoryResponse => ({
-  history: [],
-  subscription: {
-    plan_id: 'free',
-    status: 'active',
-    plan_name: 'Free',
-  },
-})
+const STATUS_LABELS: Record<string, string> = {
+  active: 'Active',
+  pending: 'Pending',
+  failed: 'Failed',
+  canceled: 'Canceled',
+  cancelled: 'Canceled',
+  expired: 'Expired',
+  inactive: 'Free',
+  succeeded: 'Paid',
+}
 
 function PricingAndBilling() {
   const [plans, setPlans] = useState<Plan[]>([])
@@ -62,65 +63,8 @@ function PricingAndBilling() {
   const [billingConfig, setBillingConfig] = useState<BillingConfigResponse | null>(null)
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null)
   const [pendingSessionId, setPendingSessionId] = useState<string | null>(null)
-
-  const isLocalToken = (value: string | null) => Boolean(value && value.startsWith('local_'))
-  const isLocalMode = isLocalToken(token)
-
-  const readLocalBilling = () => {
-    const raw = localStorage.getItem(LOCAL_BILLING_KEY)
-    if (!raw) {
-      const initial = buildDefaultLocalBilling()
-      localStorage.setItem(LOCAL_BILLING_KEY, JSON.stringify(initial))
-      return initial
-    }
-    try {
-      return JSON.parse(raw) as BillingHistoryResponse
-    } catch {
-      const initial = buildDefaultLocalBilling()
-      localStorage.setItem(LOCAL_BILLING_KEY, JSON.stringify(initial))
-      return initial
-    }
-  }
-
-  const writeLocalBilling = (next: BillingHistoryResponse) => {
-    localStorage.setItem(LOCAL_BILLING_KEY, JSON.stringify(next))
-    setBilling(next)
-  }
-
-  const activateLocalPlan = (planId: string) => {
-    const planName = plans.find((plan) => plan.plan_id === planId)?.name ?? planId
-    const amount = plans.find((plan) => plan.plan_id === planId)?.price_inr_monthly ?? 0
-    const current = readLocalBilling()
-    const next: BillingHistoryResponse = {
-      subscription: {
-        plan_id: planId,
-        status: 'active',
-        plan_name: planName,
-        starts_at_utc: new Date().toISOString(),
-      },
-      history: [
-        {
-          payment_id: `local_${crypto.randomUUID()}`,
-          plan_id: planId,
-          amount_inr: amount,
-          status: 'succeeded',
-          provider: 'local',
-          mode: 'offline',
-          created_at_utc: new Date().toISOString(),
-        },
-        ...current.history,
-      ].slice(0, 20),
-    }
-    writeLocalBilling(next)
-  }
-
-  const activateLocalSession = (normalizedEmail: string, message: string) => {
-    const localToken = `local_${btoa(normalizedEmail).replace(/=+$/g, '')}`
-    setToken(localToken)
-    setEmail(normalizedEmail)
-    writeLocalBilling(readLocalBilling())
-    toast.success(message)
-  }
+  const [authLoading, setAuthLoading] = useState(false)
+  const [checkoutLoading, setCheckoutLoading] = useState(false)
 
   const formatPlanName = (planId: string) => {
     const plan = plans.find((item) => item.plan_id === planId)
@@ -128,27 +72,22 @@ function PricingAndBilling() {
     return planId.charAt(0).toUpperCase() + planId.slice(1)
   }
 
-  const clearLocalMode = () => {
-    localStorage.removeItem(LOCAL_BILLING_KEY)
-    if (isLocalMode) {
-      setToken(null)
-    }
-    setBilling(null)
-    toast.success('Local session cleared')
-  }
+  const displayStatus = (status: string | undefined) => STATUS_LABELS[(status ?? '').toLowerCase()] ?? status ?? 'Unknown'
 
   const retryLiveConnection = async () => {
     try {
-      const fetched = await getPlans()
+      const [health, fetched] = await Promise.all([getHealthStatus(), getPlans()])
+      if (health.status !== 'ok') {
+        throw new Error('Backend is not healthy')
+      }
       if (fetched.length > 0) {
         setPlans(fetched)
       }
-      if (isLocalMode) {
-        setToken(null)
-      }
-      toast.success('Live backend is reachable. Please sign in to continue.')
+      const config = await getBillingConfig()
+      setBillingConfig(config)
+      toast.success('Backend connection restored')
     } catch {
-      toast.error('Live backend is still unreachable')
+      toast.error('Backend is still unreachable')
     }
   }
 
@@ -200,6 +139,18 @@ function PricingAndBilling() {
   }, [])
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const sessionId = params.get('session_id')
+    const checkoutStatus = params.get('checkout')
+    if (sessionId) {
+      setPendingSessionId(sessionId)
+    }
+    if (checkoutStatus === 'cancelled') {
+      toast('Checkout canceled. You can retry anytime.', { icon: 'i' })
+    }
+  }, [])
+
+  useEffect(() => {
     setAuthToken(token)
     if (token) {
       localStorage.setItem('estateiq.authToken', token)
@@ -211,50 +162,43 @@ function PricingAndBilling() {
   }, [token])
 
   const refreshBilling = async () => {
+    if (!token) return
     setBillingLoading(true)
     try {
-      if (isLocalToken(token)) {
-        setBilling(readLocalBilling())
-        return
-      }
       const data = await getBillingHistory()
       setBilling(data)
-    } catch {
-      if (isLocalToken(token)) {
-        setBilling(readLocalBilling())
-      }
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Unable to load billing data'))
     } finally {
       setBillingLoading(false)
     }
   }
 
   const handleRegister = async () => {
+    setAuthLoading(true)
     try {
       const response = await registerUser(email, password)
       setToken(response.token)
       setEmail(response.user.email)
       toast.success('Account created and signed in')
     } catch (error) {
-      if (axios.isAxiosError(error) && !error.response) {
-        activateLocalSession(email.trim().toLowerCase(), 'Account created in local mode')
-        return
-      }
       toast.error(getErrorMessage(error, 'Registration failed'))
+    } finally {
+      setAuthLoading(false)
     }
   }
 
   const handleLogin = async () => {
+    setAuthLoading(true)
     try {
       const response = await loginUser(email, password)
       setToken(response.token)
       setEmail(response.user.email)
       toast.success('Signed in')
     } catch (error) {
-      if (axios.isAxiosError(error) && !error.response) {
-        activateLocalSession(email.trim().toLowerCase(), 'Signed in using local mode')
-        return
-      }
       toast.error(getErrorMessage(error, 'Login failed'))
+    } finally {
+      setAuthLoading(false)
     }
   }
 
@@ -264,12 +208,8 @@ function PricingAndBilling() {
       return
     }
     setSelectedPlanId(planId)
+    setCheckoutLoading(true)
     try {
-      if (isLocalToken(token)) {
-        activateLocalPlan(planId)
-        toast.success('Plan activated in local mode')
-        return
-      }
       const session = await createCheckoutSession(planId)
       if (session.session_id) {
         setPendingSessionId(session.session_id)
@@ -285,22 +225,19 @@ function PricingAndBilling() {
         toast.success('Plan activated successfully')
       }
     } catch (error) {
-      if (axios.isAxiosError(error) && !error.response) {
-        activateLocalPlan(planId)
-        toast.success('Plan activated in local mode')
-        return
-      }
       toast.error(getErrorMessage(error, 'Checkout session failed'))
+    } finally {
+      setCheckoutLoading(false)
     }
   }
 
   const refreshCheckoutStatus = async () => {
-    if (!pendingSessionId || !token || isLocalMode) {
+    if (!pendingSessionId || !token) {
       return
     }
     try {
       const status = await getCheckoutStatus(pendingSessionId)
-      setBilling({ history: [status.payment], subscription: status.subscription })
+      await refreshBilling()
       if (status.payment.status === 'succeeded') {
         toast.success('Payment confirmed. Subscription is active.')
       } else {
@@ -333,20 +270,12 @@ function PricingAndBilling() {
       toast.error('Please login first')
       return
     }
-    if (isLocalMode) {
-      const current = readLocalBilling()
-      writeLocalBilling({
-        ...current,
-        subscription: {
-          ...current.subscription,
-          status: immediate ? 'canceled' : current.subscription.status,
-          cancel_at_period_end: !immediate,
-          ends_at_utc: new Date().toISOString(),
-        },
-      })
-      toast.success(immediate ? 'Subscription canceled now' : 'Cancellation set for period end')
-      return
-    }
+    const confirmed = window.confirm(
+      immediate
+        ? 'Cancel subscription immediately? Paid access may stop right away.'
+        : 'Cancel subscription at period end?',
+    )
+    if (!confirmed) return
     try {
       await cancelSubscription(immediate)
       await refreshBilling()
@@ -357,6 +286,13 @@ function PricingAndBilling() {
   }
 
   const selectedPlan = plans.find((plan) => plan.plan_id === selectedPlanId) ?? null
+  const canShowDeveloperTools = Boolean(
+    billingConfig?.developer_testing_enabled && billingConfig?.stripe_mode !== 'live',
+  )
+  const testCardGuide = billingConfig?.test_card_guide ?? null
+  const visibleHistory = (billing?.history ?? [])
+    .filter((item) => item.provider !== 'local')
+    .filter((item) => !(item.plan_id === 'free' && item.amount_inr === 0))
 
   return (
     <motion.section
@@ -377,9 +313,31 @@ function PricingAndBilling() {
           </h2>
         </div>
         <div className="text-xs text-slate-500 dark:text-slate-400">
-          {isLocalMode ? 'Connection pending · Offline-safe mode active' : 'Secure checkout · Billing events tracked'}
+          Stripe mode: {billingConfig?.stripe_mode ?? 'unknown'} · Secure checkout · Webhook verified activation
         </div>
       </div>
+
+      {token && billing && (
+        <div className="mt-5 rounded-xl border border-[rgba(15,23,42,0.08)] bg-white p-4 dark:border-[rgba(255,255,255,0.08)] dark:bg-[#0B1117]/60">
+          <p className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">Subscription Overview</p>
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
+            <span className="rounded-md bg-[rgba(200,109,59,0.12)] px-2 py-1 text-[#8f4722] dark:bg-[rgba(200,109,59,0.25)] dark:text-[#f0b18a]">
+              {billing.subscription.plan_name ?? formatPlanName(billing.subscription.plan_id)}
+            </span>
+            <span className="text-slate-700 dark:text-slate-200">
+              Status: <strong>{displayStatus(billing.subscription.status)}</strong>
+            </span>
+            {billing.subscription.next_billing_at_utc && (
+              <span className="text-slate-600 dark:text-slate-300">
+                Next billing: {new Date(billing.subscription.next_billing_at_utc).toLocaleDateString()}
+              </span>
+            )}
+            <span className="text-slate-600 dark:text-slate-300">
+              Paid features: {billing.subscription.is_paid_active ? 'Unlocked' : 'Locked'}
+            </span>
+          </div>
+        </div>
+      )}
 
       <div className="mt-5 grid gap-4 lg:grid-cols-3">
         {loading ? (
@@ -405,7 +363,8 @@ function PricingAndBilling() {
               <button
                 type="button"
                 onClick={() => void handleCheckout(plan.plan_id)}
-                className="mt-4 w-full rounded-lg bg-[#C86D3B] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[#B75D2C]"
+                disabled={checkoutLoading}
+                className="mt-4 w-full rounded-lg bg-[#C86D3B] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[#B75D2C] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {plan.plan_id === 'free' ? `Activate ${plan.name}` : `Checkout ${plan.name}`}
               </button>
@@ -439,11 +398,17 @@ function PricingAndBilling() {
                 <button
                   type="button"
                   onClick={() => void refreshCheckoutStatus()}
-                  disabled={!pendingSessionId || !token || isLocalMode}
+                  disabled={!pendingSessionId || !token}
                   className="rounded-lg border border-[rgba(15,23,42,0.12)] px-3 py-2 text-xs text-slate-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-[rgba(255,255,255,0.1)] dark:text-slate-200"
                 >
                   Refresh Payment Status
                 </button>
+                <a
+                  href="#dashboard"
+                  className="rounded-lg border border-[rgba(15,23,42,0.12)] px-3 py-2 text-xs text-slate-700 dark:border-[rgba(255,255,255,0.1)] dark:text-slate-200"
+                >
+                  Return to Dashboard
+                </a>
               </div>
             </div>
           </div>
@@ -453,30 +418,40 @@ function PricingAndBilling() {
           </p>
         )}
 
-        {billingConfig?.developer_testing_enabled && (
+        {canShowDeveloperTools && (
           <div className="mt-4 rounded-lg border border-dashed border-[rgba(15,23,42,0.22)] bg-[rgba(15,118,110,0.06)] p-3 dark:border-[rgba(255,255,255,0.2)] dark:bg-[rgba(15,118,110,0.12)]">
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0F766E] dark:text-[#78d9cf]">
               Developer Testing Mode
             </p>
             <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-              Stripe Checkout is hosted externally, so browser autofill is restricted. Use copy details and paste in
-              Stripe hosted form.
+              Stripe Checkout is hosted externally. Programmatic autofill is restricted by Stripe/browser security.
+              Use copy details and paste in hosted checkout.
             </p>
-            {billingConfig.test_card_guide && (
+            {testCardGuide && (
               <div className="mt-2 text-xs text-slate-700 dark:text-slate-200">
-                <p>Card: {billingConfig.test_card_guide.card_number}</p>
-                <p>Expiry: {billingConfig.test_card_guide.expiration}</p>
-                <p>CVC: {billingConfig.test_card_guide.cvc}</p>
-                <p>Postal: {billingConfig.test_card_guide.postal_code}</p>
+                <p>Card: {testCardGuide.card_number}</p>
+                <p>Expiry: {testCardGuide.expiration}</p>
+                <p>CVC: {testCardGuide.cvc}</p>
+                <p>Postal: {testCardGuide.postal_code}</p>
+                <p className="mt-1">Decline test card: 4000 0000 0000 0002</p>
               </div>
             )}
-            <button
-              type="button"
-              onClick={() => void copyTestCardDetails()}
-              className="mt-2 rounded-lg bg-[#0F766E] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#0b5f58]"
-            >
-              Autofill Test Card (Copy Details)
-            </button>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void copyTestCardDetails()}
+                className="rounded-lg bg-[#0F766E] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#0b5f58]"
+              >
+                Copy Test Card Details
+              </button>
+              <button
+                type="button"
+                onClick={() => void retryLiveConnection()}
+                className="rounded-lg border border-[rgba(15,23,42,0.18)] px-3 py-2 text-xs text-slate-700 dark:border-[rgba(255,255,255,0.2)] dark:text-slate-200"
+              >
+                Retry Backend
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -505,14 +480,16 @@ function PricingAndBilling() {
               <button
                 type="button"
                 onClick={() => void handleRegister()}
-                className="rounded-lg border border-[rgba(15,23,42,0.12)] px-3 py-2 text-sm text-slate-700 dark:border-[rgba(255,255,255,0.1)] dark:text-slate-200"
+                disabled={authLoading}
+                className="rounded-lg border border-[rgba(15,23,42,0.12)] px-3 py-2 text-sm text-slate-700 disabled:cursor-not-allowed disabled:opacity-60 dark:border-[rgba(255,255,255,0.1)] dark:text-slate-200"
               >
                 Create Account
               </button>
               <button
                 type="button"
                 onClick={() => void handleLogin()}
-                className="rounded-lg bg-[#C86D3B] px-3 py-2 text-sm font-semibold text-white"
+                disabled={authLoading}
+                className="rounded-lg bg-[#C86D3B] px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
               >
                 Login
               </button>
@@ -526,24 +503,6 @@ function PricingAndBilling() {
                 </button>
               )}
             </div>
-            {isLocalMode && (
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => void retryLiveConnection()}
-                  className="rounded-lg bg-[#0F766E] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#0b5f58]"
-                >
-                  Retry Live Backend
-                </button>
-                <button
-                  type="button"
-                  onClick={clearLocalMode}
-                  className="rounded-lg border border-[rgba(15,23,42,0.12)] px-3 py-2 text-xs text-slate-700 dark:border-[rgba(255,255,255,0.1)] dark:text-slate-200"
-                >
-                  Clear Local Records
-                </button>
-              </div>
-            )}
           </div>
         </div>
 
@@ -559,9 +518,6 @@ function PricingAndBilling() {
             <div className="mt-2 space-y-2">
               <p className="text-xs text-slate-600 dark:text-slate-300">
                 Active plan: <span className="font-semibold">{billing.subscription.plan_name ?? billing.subscription.plan_id}</span>
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Paid features: {billing.subscription.is_paid_active ? 'Unlocked' : 'Locked'}
               </p>
               {billing.subscription.next_billing_at_utc && (
                 <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -584,21 +540,22 @@ function PricingAndBilling() {
                   Cancel Now
                 </button>
               </div>
-              {billing.history.length === 0 ? (
-                <p className="text-sm text-slate-500 dark:text-slate-400">No transactions yet.</p>
+              {visibleHistory.length === 0 ? (
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  No verified payment transactions yet. Complete a successful checkout to view records.
+                </p>
               ) : (
-                billing.history.slice(0, 5).map((item) => (
+                visibleHistory.slice(0, 8).map((item) => (
                   <div
                     key={item.payment_id}
                     className="rounded-lg border border-[rgba(15,23,42,0.08)] px-3 py-2 text-xs dark:border-[rgba(255,255,255,0.08)]"
                   >
                     <p>
                       {formatPlanName(item.plan_id)} · ₹ {item.amount_inr.toLocaleString('en-IN')} ·{' '}
-                      {item.status === 'succeeded' ? 'Paid' : item.status}
+                      {displayStatus(item.status)}
                     </p>
                     <p className="text-slate-500 dark:text-slate-400">
-                      {new Date(item.created_at_utc).toLocaleString()} ·{' '}
-                      {item.provider === 'local' ? 'Offline cached record' : `${item.provider} (${item.mode})`}
+                      {new Date(item.created_at_utc).toLocaleString()} · {item.provider} ({item.mode})
                     </p>
                   </div>
                 ))
