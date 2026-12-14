@@ -64,7 +64,10 @@ monitoring_store = MonitoringStore(data_dir=(util.BASE_DIR / "server" / "monitor
 business_store = BusinessStore(db_path=(util.BASE_DIR / "server" / "estateiq.duckdb"))
 
 # Load model artifacts once when the worker starts.
-util.load_saved_artifacts()
+try:
+    util.load_saved_artifacts()
+except Exception:
+    LOGGER.exception("artifact_warmup_failed")
 
 AB_TESTING_ENABLED = os.environ.get("AB_TESTING_ENABLED", "0") == "1"
 AB_CHALLENGER_PERCENT = float(os.environ.get("AB_CHALLENGER_PERCENT", "10"))
