@@ -74,19 +74,16 @@ function PredictionForm({
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.2 }}
       transition={{ duration: 0.55, delay: 0.05 }}
-      className="glass-panel rounded-3xl border border-white/35 p-6 shadow-2xl shadow-indigo-500/10 dark:border-white/10 sm:p-8"
+      className="glass-panel rounded-2xl p-6 sm:p-7"
     >
       <div className="flex items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-semibold text-slate-900 dark:text-white">
+          <h2 className="font-display text-2xl font-semibold text-slate-900 dark:text-white">
             Predict Property Price
           </h2>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-            Enter property details for an AI valuation in seconds.
+            Property Input Studio · Bangalore valuation parameters.
           </p>
-        </div>
-        <div className="hidden rounded-xl border border-cyan-300/35 bg-cyan-500/10 px-3 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-cyan-700 dark:text-cyan-200 sm:block">
-          ML Active
         </div>
       </div>
 
@@ -96,7 +93,7 @@ function PredictionForm({
             htmlFor="sqft"
             className="inline-flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200"
           >
-            <Ruler className="h-4 w-4 text-cyan-600 dark:text-cyan-300" />
+            <Ruler className="h-4 w-4 text-[#C86D3B] dark:text-[#EBA884]" />
             Area (Square Feet)
           </label>
           <input
@@ -109,13 +106,13 @@ function PredictionForm({
               resetError()
               setTotalSqft(e.target.value)
             }}
-            className="w-full rounded-2xl border border-slate-300/75 bg-white/75 px-4 py-3.5 text-slate-900 shadow-sm outline-none transition placeholder:text-slate-500 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-300/30 dark:border-white/15 dark:bg-slate-900/70 dark:text-white dark:placeholder:text-slate-400"
+            className="font-mono-metric w-full rounded-xl border border-[rgba(15,23,42,0.12)] bg-white px-4 py-3 text-slate-900 outline-none transition placeholder:text-slate-500 focus:border-[#C86D3B] focus:ring-2 focus:ring-[rgba(200,109,59,0.25)] dark:border-[rgba(255,255,255,0.1)] dark:bg-[#0B1117]/70 dark:text-white dark:placeholder:text-slate-400"
           />
         </div>
 
         <div className="space-y-3">
           <p className="inline-flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">
-            <BedDouble className="h-4 w-4 text-cyan-600 dark:text-cyan-300" />
+            <BedDouble className="h-4 w-4 text-[#C86D3B] dark:text-[#EBA884]" />
             BHK
           </p>
           <div className="grid grid-cols-5 gap-2">
@@ -137,7 +134,7 @@ function PredictionForm({
 
         <div className="space-y-3">
           <p className="inline-flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">
-            <Bath className="h-4 w-4 text-cyan-600 dark:text-cyan-300" />
+            <Bath className="h-4 w-4 text-[#C86D3B] dark:text-[#EBA884]" />
             Bathrooms
           </p>
           <div className="grid grid-cols-5 gap-2">
@@ -162,7 +159,7 @@ function PredictionForm({
             htmlFor="location"
             className="inline-flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200"
           >
-            <Building className="h-4 w-4 text-cyan-600 dark:text-cyan-300" />
+            <Building className="h-4 w-4 text-[#C86D3B] dark:text-[#EBA884]" />
             Location
           </label>
           {locationsLoading ? (
@@ -175,7 +172,7 @@ function PredictionForm({
                 resetError()
                 setLocation(e.target.value)
               }}
-              className="w-full rounded-2xl border border-slate-300/75 bg-white/75 px-4 py-3.5 text-slate-900 shadow-sm outline-none transition focus:border-cyan-400 focus:ring-2 focus:ring-cyan-300/30 dark:border-white/15 dark:bg-slate-900/70 dark:text-white"
+              className="w-full rounded-xl border border-[rgba(15,23,42,0.12)] bg-white px-4 py-3 text-slate-900 outline-none transition focus:border-[#C86D3B] focus:ring-2 focus:ring-[rgba(200,109,59,0.25)] dark:border-[rgba(255,255,255,0.1)] dark:bg-[#0B1117]/70 dark:text-white"
             >
               <option value="">Select location</option>
               {locationOptions.map((loc) => (
@@ -184,6 +181,11 @@ function PredictionForm({
                 </option>
               ))}
             </select>
+          )}
+          {!locationsLoading && locationOptions.length === 0 && (
+            <p className="text-xs text-rose-600 dark:text-rose-300">
+              No locations loaded from backend yet. Check API connectivity and refresh.
+            </p>
           )}
         </div>
 
@@ -198,7 +200,7 @@ function PredictionForm({
           whileTap={{ scale: 0.99 }}
           type="submit"
           disabled={predicting || locationsLoading}
-          className="inline-flex w-full items-center justify-center rounded-2xl bg-gradient-to-r from-cyan-400 via-blue-500 to-violet-500 px-4 py-3.5 font-semibold text-slate-950 shadow-lg shadow-cyan-500/20 transition disabled:cursor-not-allowed disabled:opacity-70"
+          className="inline-flex w-full items-center justify-center rounded-xl bg-[#C86D3B] px-4 py-3.5 font-semibold text-white transition hover:bg-[#B75D2C] disabled:cursor-not-allowed disabled:opacity-70"
         >
           {predicting ? <LoadingSpinner label="Estimating price..." /> : 'Predict Property Price'}
         </motion.button>

@@ -1,61 +1,222 @@
+from __future__ import annotations
+
 import json
+import logging
+import os
 import pickle
-import warnings
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Dict, List
 
-import numpy as np
+import joblib
+import pandas as pd
 
-_locations = None
-_data_columns = None
-_model = None
+LOGGER = logging.getLogger("estateiq.util")
+
+_locations: List[str] | None = None
+_data_columns: List[str] | None = None
+_model_info: Dict[str, object] | None = None
+_models: Dict[str, object] = {}
+_model_infos: Dict[str, Dict[str, object]] = {}
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 MODEL_DIR = BASE_DIR / "model"
+ARTIFACTS_DIR = MODEL_DIR / "artifacts" / "latest"
 COLUMNS_FILE = MODEL_DIR / "columns.json"
+PIPELINE_FILE = ARTIFACTS_DIR / "model_pipeline.joblib"
+MODEL_INFO_FILE = ARTIFACTS_DIR / "model_info.json"
+FEATURE_SCHEMA_FILE = ARTIFACTS_DIR / "feature_schema.json"
 MODEL_FILE = MODEL_DIR / "bangalore_home_prices_model.pickle"
 MODEL_FILE_NOTEBOOK_NAME = MODEL_DIR / "banglore_home_prices_model.pickle"
 
 
-def load_saved_artifacts():
+def _load_columns() -> None:
     global _data_columns
     global _locations
-    global _model
+    with COLUMNS_FILE.open("r", encoding="utf-8") as file:
+        payload = json.load(file)
+    _data_columns = payload["data_columns"]
+    _locations = sorted(list({name for name in _data_columns[3:] if name != "location"}))
 
+
+def _load_model_info() -> None:
+    global _model_info
+    if "primary" not in _model_infos:
+        if MODEL_INFO_FILE.exists():
+            with MODEL_INFO_FILE.open("r", encoding="utf-8") as fp:
+                _model_infos["primary"] = json.load(fp)
+        else:
+            _model_infos["primary"] = {
+                "model_name": "legacy",
+                "model_version": "legacy",
+                "target": "price_lakhs",
+                "currency": "INR",
+                "unit": "lakhs",
+                "created_at_utc": datetime.now(timezone.utc).isoformat(),
+            }
+    _model_info = _model_infos["primary"]
+
+
+def _load_primary_model() -> None:
+    if PIPELINE_FILE.exists():
+        _models["primary"] = joblib.load(PIPELINE_FILE)
+        LOGGER.info("Loaded primary model pipeline from %s", PIPELINE_FILE)
+        return
+
+    # Backward compatibility fallback for legacy pickle artifact.
+    model_path = MODEL_FILE if MODEL_FILE.exists() else MODEL_FILE_NOTEBOOK_NAME
+    with model_path.open("rb") as file:
+        _models["primary"] = pickle.load(file)
+    LOGGER.warning("Loaded primary legacy pickle model from %s", model_path)
+
+
+def _load_challenger_model_if_configured() -> None:
+    challenger_model_path = os.environ.get("CHALLENGER_PIPELINE_PATH", "").strip()
+    challenger_info_path = os.environ.get("CHALLENGER_MODEL_INFO_PATH", "").strip()
+    if not challenger_model_path:
+        return
+    path = Path(challenger_model_path)
+    if not path.exists():
+        LOGGER.warning("Challenger model path configured but missing: %s", path)
+        return
+    _models["challenger"] = joblib.load(path)
+    LOGGER.info("Loaded challenger model pipeline from %s", path)
+
+    if challenger_info_path:
+        info_path = Path(challenger_info_path)
+        if info_path.exists():
+            with info_path.open("r", encoding="utf-8") as fp:
+                _model_infos["challenger"] = json.load(fp)
+    if "challenger" not in _model_infos:
+        _model_infos["challenger"] = {
+            "model_name": "challenger",
+            "model_version": "challenger-unknown",
+            "target": "price_lakhs",
+            "currency": "INR",
+            "unit": "lakhs",
+            "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        }
+
+
+def _sync_locations_from_pipeline_if_needed() -> None:
+    global _locations
+    primary = _models.get("primary")
+    if primary is None or not hasattr(primary, "named_steps"):
+        return
+    preprocessor = primary.named_steps.get("preprocessor")
+    if preprocessor is None:
+        return
+    try:
+        onehot = preprocessor.named_transformers_["cat"].named_steps["onehot"]
+        categories = list(onehot.categories_[0])
+        if categories:
+            _locations = sorted([str(item).lower() for item in categories if str(item).lower() != "other"])
+    except Exception:
+        LOGGER.warning("Unable to derive location categories from pipeline preprocessor")
+
+
+def load_saved_artifacts() -> None:
+    global _data_columns
+    global _locations
+    if not COLUMNS_FILE.exists():
+        raise FileNotFoundError(
+            f"Feature schema not found at {COLUMNS_FILE}. Run model/train_model.py to generate artifacts."
+        )
     if _data_columns is None or _locations is None:
-        with COLUMNS_FILE.open("r", encoding="utf-8") as file:
-            _data_columns = json.load(file)["data_columns"]
-            _locations = _data_columns[3:]
+        _load_columns()
+    if "primary" not in _models:
+        _load_primary_model()
+    _sync_locations_from_pipeline_if_needed()
+    if _model_info is None:
+        _load_model_info()
+    _load_challenger_model_if_configured()
 
-    if _model is None:
-        model_path = MODEL_FILE if MODEL_FILE.exists() else MODEL_FILE_NOTEBOOK_NAME
-        with model_path.open("rb") as file:
-            _model = pickle.load(file)
 
-
-def get_location_names():
+def get_location_names() -> List[str]:
     if _locations is None:
         load_saved_artifacts()
-    return _locations
+    return _locations or []
 
 
-def get_estimated_price(location, sqft, bhk, bath):
-    if _model is None or _data_columns is None:
+def get_model_info() -> Dict[str, object]:
+    if _model_info is None:
         load_saved_artifacts()
+    assert _model_info is not None
+    return _model_info
+
+
+def get_available_model_variants() -> Dict[str, Dict[str, object]]:
+    if not _models:
+        load_saved_artifacts()
+    variants: Dict[str, Dict[str, object]] = {}
+    for variant in _models:
+        info = _model_infos.get(variant, {})
+        variants[variant] = {
+            "model_name": str(info.get("model_name", variant)),
+            "model_version": str(info.get("model_version", f"{variant}-unknown")),
+        }
+    return variants
+
+
+def _predict_with_pipeline(model, location: str, sqft: float, bhk: int, bath: int) -> float:
+    record = pd.DataFrame(
+        [
+            {
+                "total_sqft": float(sqft),
+                "bath": int(bath),
+                "bhk": int(bhk),
+                "location": location.lower().strip(),
+            }
+        ]
+    )
+    prediction = model.predict(record)[0]
+    return round(float(prediction), 2)
+
+
+def _predict_with_legacy_matrix(model, location: str, sqft: float, bhk: int, bath: int) -> float:
+    import numpy as np
 
     loc_index = -1
     try:
         loc_index = _data_columns.index(location.lower())
     except ValueError:
         loc_index = -1
-
     x = np.zeros(len(_data_columns))
     x[0] = sqft
     x[1] = bath
     x[2] = bhk
     if loc_index >= 0:
         x[loc_index] = 1
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)
-        prediction = _model.predict([x])[0]
+    prediction = model.predict([x])[0]
     return round(float(prediction), 2)
+
+
+def predict_price_for_variant(variant: str, location: str, sqft: float, bhk: int, bath: int) -> float:
+    if not _models or _data_columns is None:
+        load_saved_artifacts()
+    model = _models.get(variant)
+    if model is None:
+        raise ValueError(f"Model variant '{variant}' is not available")
+    if hasattr(model, "named_steps"):
+        return _predict_with_pipeline(model=model, location=location, sqft=sqft, bhk=bhk, bath=bath)
+    return _predict_with_legacy_matrix(model=model, location=location, sqft=sqft, bhk=bhk, bath=bath)
+
+
+def get_estimated_price(location: str, sqft: float, bhk: int, bath: int) -> float:
+    return predict_price_for_variant("primary", location=location, sqft=sqft, bhk=bhk, bath=bath)
+
+
+def get_variant_info(variant: str) -> Dict[str, object]:
+    if not _model_infos:
+        load_saved_artifacts()
+    info = _model_infos.get(variant)
+    if not info:
+        return get_model_info()
+    return info
+
+
+def get_feature_schema() -> Dict[str, object]:
+    if FEATURE_SCHEMA_FILE.exists():
+        with FEATURE_SCHEMA_FILE.open("r", encoding="utf-8") as fp:
+            return json.load(fp)
+    return {"input_features": ["total_sqft", "bath", "bhk", "location"]}

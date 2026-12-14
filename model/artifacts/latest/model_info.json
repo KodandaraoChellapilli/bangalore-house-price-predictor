@@ -1,0 +1,78 @@
+{
+  "project": "EstateIQ",
+  "model_name": "lasso",
+  "model_version": "estateiq-20261214T201627Z",
+  "target": "price_lakhs",
+  "currency": "INR",
+  "unit": "lakhs",
+  "created_at_utc": "2026-12-14T20:16:27.763783+00:00",
+  "random_seed": 42,
+  "test_size": 0.25,
+  "cv_folds": 3,
+  "metrics": {
+    "r2": 0.8512973429469499,
+    "mae": 18.150280894614646,
+    "mse": 1724.2256308989097,
+    "rmse": 41.52379595965318,
+    "mape": 0.20526630499578885
+  },
+  "dataset": {
+    "raw_row_count": 13320,
+    "cleaned_row_count": 7239,
+    "dataset_fingerprint": "27f37857489f4db6ec187c7ed9c795a757c4ad0700c3af95e5dfd5f522222f36",
+    "location_cardinality": 241
+  },
+  "feature_stats": {
+    "total_sqft": {
+      "mean": 1470.6763192429894,
+      "std": 815.32782045304,
+      "min": 300.0,
+      "max": 30000.0
+    },
+    "bhk": {
+      "mean": 2.4837684763088825,
+      "std": 0.9089407913885863,
+      "min": 1.0,
+      "max": 16.0
+    },
+    "bath": {
+      "mean": 2.413178615830916,
+      "std": 0.9388003285729466,
+      "min": 1.0,
+      "max": 16.0
+    }
+  },
+  "location_distribution_top30": {
+    "other": 0.15554634618041166,
+    "whitefield": 0.032877469263710456,
+    "sarjapur  road": 0.0256941566514712,
+    "electronic city": 0.02237878159966846,
+    "raja rajeshwari nagar": 0.01933968780218262,
+    "uttarahalli": 0.016576875259013676,
+    "haralur road": 0.016300594004696783,
+    "marathahalli": 0.016024312750379886,
+    "bannerghatta road": 0.015057328360270756,
+    "hennur road": 0.014919187733112309,
+    "thanisandra": 0.014642906478795414,
+    "hebbal": 0.014090343970161625,
+    "electronic city phase ii": 0.012708937698577151,
+    "yelahanka": 0.011880093935626468,
+    "7th phase jp nagar": 0.011880093935626468,
+    "kanakpura road": 0.01174195330846802,
+    "bellandur": 0.010084265782566652,
+    "kr puram": 0.00870285951098218,
+    "chandapura": 0.008426578256665285,
+    "harlur": 0.008150297002348391,
+    "sarjapur": 0.007874015748031496,
+    "kasavanhalli": 0.007321453239397707,
+    "begur road": 0.007045171985080812,
+    "banashankari": 0.006907031357922365,
+    "kothanur": 0.006768890730763918,
+    "rajaji nagar": 0.00663075010360547,
+    "hormavu": 0.00663075010360547,
+    "akshaya nagar": 0.005940046967813234,
+    "jakkur": 0.005801906340654786,
+    "electronics city phase 1": 0.005801906340654786
+  },
+  "git_commit_hash": "9aaffbdb059f227f3f6302d09ed41aef9256a2a8"
+}

@@ -11,7 +11,7 @@ import {
   Tooltip,
 } from 'chart.js'
 import { Bar, Line } from 'react-chartjs-2'
-import type { PredictionHistoryItem } from '../types/types'
+import type { MonitoringSummaryResponse, PredictionHistoryItem } from '../types/types'
 
 ChartJS.register(
   CategoryScale,
@@ -27,9 +27,13 @@ ChartJS.register(
 interface PredictionDashboardProps {
   history: PredictionHistoryItem[]
   estimatedPrice: number | null
+  monitoringSummary: MonitoringSummaryResponse | null
 }
 
-function PredictionDashboard({ history, estimatedPrice }: PredictionDashboardProps) {
+function PredictionDashboard({ history, estimatedPrice, monitoringSummary }: PredictionDashboardProps) {
+  const formatCurrencyLakhs = (value: number) =>
+    `₹ ${value.toLocaleString('en-IN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} L`
+
   const latestTen = history.slice(0, 10).reverse()
 
   const prices = history.map((item) => item.estimated_price)
@@ -56,8 +60,8 @@ function PredictionDashboard({ history, estimatedPrice }: PredictionDashboardPro
       {
         label: 'Predicted Price (Lakhs)',
         data: latestTen.map((item) => item.estimated_price),
-        borderColor: '#22d3ee',
-        backgroundColor: 'rgba(34, 211, 238, 0.12)',
+        borderColor: '#C86D3B',
+        backgroundColor: 'rgba(200, 109, 59, 0.12)',
         fill: true,
         tension: 0.35,
       },
@@ -70,7 +74,7 @@ function PredictionDashboard({ history, estimatedPrice }: PredictionDashboardPro
       {
         label: 'Prediction Count',
         data: topLocations.map(([, count]) => count),
-        backgroundColor: 'rgba(129, 140, 248, 0.75)',
+        backgroundColor: 'rgba(200, 109, 59, 0.65)',
         borderRadius: 8,
       },
     ],
@@ -83,20 +87,27 @@ function PredictionDashboard({ history, estimatedPrice }: PredictionDashboardPro
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.2 }}
       transition={{ duration: 0.5, delay: 0.35 }}
-      className="glass-panel mt-6 rounded-3xl border border-white/35 p-6 shadow-2xl shadow-violet-500/10 dark:border-white/10 sm:p-8"
+      className="glass-panel mt-6 rounded-2xl p-6 sm:p-7"
     >
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-semibold text-slate-900 dark:text-white">
+          <h2 className="font-display text-2xl font-semibold text-slate-900 dark:text-white">
             Prediction Dashboard
           </h2>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
             Live analytics from your recent housing predictions.
           </p>
+          {monitoringSummary && (
+            <p className="font-mono-metric mt-1 text-xs text-slate-500 dark:text-slate-400">
+              API requests: {monitoringSummary.total_requests} · Error rate:{' '}
+              {(monitoringSummary.error_rate * 100).toFixed(1)}% · Avg response:{' '}
+              {monitoringSummary.avg_response_time_ms.toFixed(1)} ms
+            </p>
+          )}
         </div>
         {estimatedPrice !== null && (
-          <div className="rounded-xl border border-cyan-300/40 bg-cyan-500/10 px-4 py-2 text-sm text-cyan-700 dark:text-cyan-200">
-            Latest estimate: Rs. {estimatedPrice.toFixed(2)} Lakhs
+          <div className="font-mono-metric rounded-lg border border-[rgba(15,23,42,0.08)] bg-white px-4 py-2 text-sm text-slate-700 dark:border-[rgba(255,255,255,0.08)] dark:bg-[#0B1117]/60 dark:text-slate-200">
+            Latest estimate · {`₹ ${estimatedPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} L`}
           </div>
         )}
       </div>
@@ -108,36 +119,42 @@ function PredictionDashboard({ history, estimatedPrice }: PredictionDashboardPro
       ) : (
         <>
           <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <div className="rounded-2xl border border-slate-200/70 bg-white/75 p-4 dark:border-white/10 dark:bg-slate-900/45">
+            <div className="rounded-xl border border-[rgba(15,23,42,0.08)] bg-white p-4 dark:border-[rgba(255,255,255,0.08)] dark:bg-[#0B1117]/60">
               <p className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
                 Total Predictions
               </p>
-              <p className="mt-2 text-3xl font-semibold text-slate-900 dark:text-white">{totalPredictions}</p>
+              <p className="font-mono-metric mt-2 text-3xl font-semibold text-slate-900 dark:text-white">
+                {totalPredictions}
+              </p>
             </div>
-            <div className="rounded-2xl border border-slate-200/70 bg-white/75 p-4 dark:border-white/10 dark:bg-slate-900/45">
+            <div className="rounded-xl border border-[rgba(15,23,42,0.08)] bg-white p-4 dark:border-[rgba(255,255,255,0.08)] dark:bg-[#0B1117]/60">
               <p className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
                 Average Price
               </p>
-              <p className="mt-2 text-3xl font-semibold text-slate-900 dark:text-white">
-                Rs. {averagePrice.toFixed(1)}L
+              <p className="font-mono-metric mt-2 text-3xl font-semibold text-slate-900 dark:text-white">
+                {formatCurrencyLakhs(averagePrice)}
               </p>
             </div>
-            <div className="rounded-2xl border border-slate-200/70 bg-white/75 p-4 dark:border-white/10 dark:bg-slate-900/45">
+            <div className="rounded-xl border border-[rgba(15,23,42,0.08)] bg-white p-4 dark:border-[rgba(255,255,255,0.08)] dark:bg-[#0B1117]/60">
               <p className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
                 Highest Price
               </p>
-              <p className="mt-2 text-3xl font-semibold text-slate-900 dark:text-white">Rs. {maxPrice.toFixed(1)}L</p>
+              <p className="font-mono-metric mt-2 text-3xl font-semibold text-slate-900 dark:text-white">
+                {formatCurrencyLakhs(maxPrice)}
+              </p>
             </div>
-            <div className="rounded-2xl border border-slate-200/70 bg-white/75 p-4 dark:border-white/10 dark:bg-slate-900/45">
+            <div className="rounded-xl border border-[rgba(15,23,42,0.08)] bg-white p-4 dark:border-[rgba(255,255,255,0.08)] dark:bg-[#0B1117]/60">
               <p className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
                 Lowest Price
               </p>
-              <p className="mt-2 text-3xl font-semibold text-slate-900 dark:text-white">Rs. {minPrice.toFixed(1)}L</p>
+              <p className="font-mono-metric mt-2 text-3xl font-semibold text-slate-900 dark:text-white">
+                {formatCurrencyLakhs(minPrice)}
+              </p>
             </div>
           </div>
 
           <div className="mt-6 grid gap-4 xl:grid-cols-2">
-            <div className="rounded-2xl border border-slate-200/70 bg-white/75 p-4 dark:border-white/10 dark:bg-slate-900/45">
+            <div className="rounded-xl border border-[rgba(15,23,42,0.08)] bg-white p-4 dark:border-[rgba(255,255,255,0.08)] dark:bg-[#0B1117]/60">
               <p className="mb-3 text-sm font-medium text-slate-700 dark:text-slate-200">
                 Price Trend (Last 10)
               </p>
@@ -164,7 +181,7 @@ function PredictionDashboard({ history, estimatedPrice }: PredictionDashboardPro
               />
             </div>
 
-            <div className="rounded-2xl border border-slate-200/70 bg-white/75 p-4 dark:border-white/10 dark:bg-slate-900/45">
+            <div className="rounded-xl border border-[rgba(15,23,42,0.08)] bg-white p-4 dark:border-[rgba(255,255,255,0.08)] dark:bg-[#0B1117]/60">
               <p className="mb-3 text-sm font-medium text-slate-700 dark:text-slate-200">
                 Top Predicted Locations
               </p>

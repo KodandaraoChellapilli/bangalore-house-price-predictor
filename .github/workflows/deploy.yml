@@ -1,0 +1,29 @@
+name: EstateIQ Deploy
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build production images
+        run: |
+          docker build -f server/Dockerfile -t estateiq-backend:prod .
+          docker build -f client/Dockerfile -t estateiq-frontend:prod .
+
+      - name: Deployment guard
+        run: |
+          echo "Configure provider-specific deployment commands using GitHub Secrets."
+          echo "Required: PROD_BACKEND_URL, PROD_FRONTEND_URL, provider token secrets."
+          echo "This workflow intentionally does not auto-deploy until secrets and platform are configured."
+
+      - name: Post-deployment health check placeholder
+        run: |
+          echo "After deployment, run:"
+          echo "curl -fsSL \$PROD_BACKEND_URL/health"
