@@ -614,6 +614,22 @@ def ai_chat():
         "I can help with Bangalore real estate analysis. Share budget, location, and intent "
         "(investment or self-use) for tailored guidance."
     )
+    query_lc = query.lower()
+    if "what does this model do" in query_lc or ("model" in query_lc and "do" in query_lc):
+        model_info_payload = util.get_model_info()
+        metrics = model_info_payload.get("metrics", {})
+        model_name = model_info_payload.get("model_name", "house price model")
+        model_version = model_info_payload.get("model_version", "unknown")
+        metric_text = ", ".join(
+            [f"{key.upper()} {value:.3f}" for key, value in metrics.items() if isinstance(value, (int, float))]
+        )
+        answer = (
+            f"EstateIQ uses a supervised regression model ({model_name}, version {model_version}) "
+            "to estimate Bangalore home prices from location, total square feet, BHK, and bathrooms. "
+            "It is a valuation estimate to support decision-making, not a final market guarantee."
+        )
+        if metric_text:
+            answer += f" Latest tracked metrics: {metric_text}."
 
     try:
         if openai_key:
