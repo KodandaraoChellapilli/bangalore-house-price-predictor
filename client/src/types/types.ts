@@ -90,6 +90,10 @@ export interface AuthResponse {
     plan_id: string
     status: string
     starts_at_utc?: string
+    ends_at_utc?: string
+    cancel_at_period_end?: boolean
+    next_billing_at_utc?: string
+    is_paid_active?: boolean
   }
 }
 
@@ -101,12 +105,19 @@ export interface BillingHistoryResponse {
     status: string
     provider: string
     mode: string
+    provider_session_id?: string
+    provider_subscription_id?: string
+    provider_payment_intent_id?: string
     created_at_utc: string
   }>
   subscription: {
     plan_id: string
     status: string
     starts_at_utc?: string
+    ends_at_utc?: string
+    cancel_at_period_end?: boolean
+    next_billing_at_utc?: string
+    is_paid_active?: boolean
     plan_name?: string
   }
 }
@@ -115,6 +126,20 @@ export interface CheckoutResponse {
   provider: string
   mode: string
   checkout_url: string | null
-  session_id: string
+  session_id: string | null
+  status?: string
   message?: string
+}
+
+export interface BillingConfigResponse {
+  stripe_mode: 'simulated' | 'test' | 'live'
+  stripe_configured: boolean
+  developer_testing_enabled: boolean
+  autofill_supported: boolean
+  test_card_guide?: {
+    card_number: string
+    expiration: string
+    cvc: string
+    postal_code: string
+  } | null
 }

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -83,6 +83,7 @@ class BusinessStore:
                     user_id VARCHAR NOT NULL,
                     plan_id VARCHAR NOT NULL,
                     status VARCHAR NOT NULL,
+                    cancel_at_period_end BOOLEAN NOT NULL DEFAULT FALSE,
                     starts_at_utc VARCHAR NOT NULL,
                     ends_at_utc VARCHAR,
                     created_at_utc VARCHAR NOT NULL
@@ -96,7 +97,10 @@ class BusinessStore:
                     user_id VARCHAR NOT NULL,
                     plan_id VARCHAR NOT NULL,
                     provider VARCHAR NOT NULL,
+                    provider_event_id VARCHAR,
                     provider_session_id VARCHAR,
+                    provider_customer_id VARCHAR,
+                    provider_subscription_id VARCHAR,
                     provider_payment_intent_id VARCHAR,
                     amount_inr INTEGER NOT NULL,
                     status VARCHAR NOT NULL,
@@ -135,6 +139,20 @@ class BusinessStore:
                 )
                 """
             )
+            con.execute(
+                """
+                CREATE TABLE IF NOT EXISTS webhook_events (
+                    provider VARCHAR NOT NULL,
+                    event_id VARCHAR NOT NULL,
+                    created_at_utc VARCHAR NOT NULL,
+                    PRIMARY KEY(provider, event_id)
+                )
+                """
+            )
+            con.execute("ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS cancel_at_period_end BOOLEAN DEFAULT FALSE")
+            con.execute("ALTER TABLE payments ADD COLUMN IF NOT EXISTS provider_event_id VARCHAR")
+            con.execute("ALTER TABLE payments ADD COLUMN IF NOT EXISTS provider_customer_id VARCHAR")
+            con.execute("ALTER TABLE payments ADD COLUMN IF NOT EXISTS provider_subscription_id VARCHAR")
             for plan in DEFAULT_PLANS:
                 con.execute(
                     """
@@ -231,7 +249,10 @@ class BusinessStore:
         amount_inr: int,
         status: str,
         mode: str,
+        provider_event_id: Optional[str] = None,
         provider_session_id: Optional[str] = None,
+        provider_customer_id: Optional[str] = None,
+        provider_subscription_id: Optional[str] = None,
         provider_payment_intent_id: Optional[str] = None,
     ) -> str:
         payment_id = str(uuid.uuid4())
@@ -240,17 +261,20 @@ class BusinessStore:
             con.execute(
                 """
                 INSERT INTO payments(
-                    payment_id, user_id, plan_id, provider, provider_session_id, provider_payment_intent_id,
+                    payment_id, user_id, plan_id, provider, provider_event_id, provider_session_id, provider_customer_id, provider_subscription_id, provider_payment_intent_id,
                     amount_inr, status, mode, created_at_utc, updated_at_utc
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     payment_id,
                     user_id,
                     plan_id,
                     provider,
+                    provider_event_id,
                     provider_session_id,
+                    provider_customer_id,
+                    provider_subscription_id,
                     provider_payment_intent_id,
                     amount_inr,
                     status,
@@ -266,6 +290,9 @@ class BusinessStore:
         *,
         provider_session_id: str,
         status: str,
+        provider_event_id: Optional[str] = None,
+        provider_customer_id: Optional[str] = None,
+        provider_subscription_id: Optional[str] = None,
         provider_payment_intent_id: Optional[str] = None,
     ) -> Optional[Dict[str, str]]:
         now = self._now()
@@ -283,10 +310,23 @@ class BusinessStore:
             con.execute(
                 """
                 UPDATE payments
-                SET status=?, provider_payment_intent_id=COALESCE(?, provider_payment_intent_id), updated_at_utc=?
+                SET status=?,
+                    provider_event_id=COALESCE(?, provider_event_id),
+                    provider_customer_id=COALESCE(?, provider_customer_id),
+                    provider_subscription_id=COALESCE(?, provider_subscription_id),
+                    provider_payment_intent_id=COALESCE(?, provider_payment_intent_id),
+                    updated_at_utc=?
                 WHERE payment_id=?
                 """,
-                [status, provider_payment_intent_id, now, payment_id],
+                [
+                    status,
+                    provider_event_id,
+                    provider_customer_id,
+                    provider_subscription_id,
+                    provider_payment_intent_id,
+                    now,
+                    payment_id,
+                ],
             )
             return {"payment_id": payment_id, "user_id": user_id, "plan_id": plan_id}
 
@@ -294,22 +334,66 @@ class BusinessStore:
         now = self._now()
         with self._connect() as con:
             con.execute(
-                "UPDATE subscriptions SET status='inactive', ends_at_utc=? WHERE user_id=? AND status='active'",
+                "UPDATE subscriptions SET status='inactive', cancel_at_period_end=FALSE, ends_at_utc=? WHERE user_id=? AND status='active'",
                 [now, user_id],
             )
             con.execute(
                 """
-                INSERT INTO subscriptions(subscription_id, user_id, plan_id, status, starts_at_utc, ends_at_utc, created_at_utc)
-                VALUES (?, ?, ?, 'active', ?, NULL, ?)
+                INSERT INTO subscriptions(subscription_id, user_id, plan_id, status, cancel_at_period_end, starts_at_utc, ends_at_utc, created_at_utc)
+                VALUES (?, ?, ?, 'active', FALSE, ?, NULL, ?)
                 """,
                 [str(uuid.uuid4()), user_id, plan_id, now, now],
             )
+
+    def cancel_subscription(self, *, user_id: str, immediate: bool) -> Dict[str, object]:
+        now_dt = datetime.now(timezone.utc)
+        now = now_dt.isoformat()
+        with self._connect() as con:
+            row = con.execute(
+                """
+                SELECT subscription_id, plan_id, status, starts_at_utc, ends_at_utc, cancel_at_period_end
+                FROM subscriptions
+                WHERE user_id=? AND status='active'
+                ORDER BY created_at_utc DESC
+                LIMIT 1
+                """,
+                [user_id],
+            ).fetchone()
+            if not row:
+                return {"updated": False, "message": "No active subscription"}
+            subscription_id, plan_id, status, starts_at_utc, ends_at_utc, cancel_at_period_end = row
+            if immediate:
+                con.execute(
+                    """
+                    UPDATE subscriptions
+                    SET status='canceled', cancel_at_period_end=FALSE, ends_at_utc=?
+                    WHERE subscription_id=?
+                    """,
+                    [now, subscription_id],
+                )
+                return {"updated": True, "plan_id": plan_id, "status": "canceled", "ends_at_utc": now}
+            next_billing = _compute_next_billing(starts_at_utc)
+            con.execute(
+                """
+                UPDATE subscriptions
+                SET cancel_at_period_end=TRUE, ends_at_utc=COALESCE(ends_at_utc, ?)
+                WHERE subscription_id=?
+                """,
+                [next_billing, subscription_id],
+            )
+            return {
+                "updated": True,
+                "plan_id": plan_id,
+                "status": status,
+                "cancel_at_period_end": True,
+                "ends_at_utc": ends_at_utc or next_billing,
+            }
 
     def get_subscription(self, user_id: str) -> Dict[str, object]:
         with self._connect() as con:
             row = con.execute(
                 """
-                SELECT s.plan_id, s.status, s.starts_at_utc, p.name, p.prediction_limit_monthly
+                SELECT s.plan_id, s.status, s.starts_at_utc, s.ends_at_utc, s.cancel_at_period_end, p.name, p.prediction_limit_monthly
                 FROM subscriptions s
                 JOIN plans p ON p.plan_id = s.plan_id
                 WHERE s.user_id=? AND s.status='active'
@@ -320,19 +404,24 @@ class BusinessStore:
             ).fetchone()
         if not row:
             return {"plan_id": "free", "status": "inactive"}
+        next_billing_date = _compute_next_billing(row[2])
         return {
             "plan_id": row[0],
             "status": row[1],
             "starts_at_utc": row[2],
-            "plan_name": row[3],
-            "prediction_limit_monthly": row[4],
+            "ends_at_utc": row[3],
+            "cancel_at_period_end": bool(row[4]),
+            "plan_name": row[5],
+            "prediction_limit_monthly": row[6],
+            "next_billing_at_utc": next_billing_date,
+            "is_paid_active": row[0] != "free" and row[1] == "active",
         }
 
     def get_payment_history(self, user_id: str) -> List[Dict[str, object]]:
         with self._connect() as con:
             rows = con.execute(
                 """
-                SELECT payment_id, plan_id, amount_inr, status, provider, mode, created_at_utc
+                SELECT payment_id, plan_id, amount_inr, status, provider, mode, provider_session_id, provider_subscription_id, provider_payment_intent_id, created_at_utc
                 FROM payments
                 WHERE user_id=?
                 ORDER BY created_at_utc DESC
@@ -347,10 +436,27 @@ class BusinessStore:
                 "status": row[3],
                 "provider": row[4],
                 "mode": row[5],
-                "created_at_utc": row[6],
+                "provider_session_id": row[6],
+                "provider_subscription_id": row[7],
+                "provider_payment_intent_id": row[8],
+                "created_at_utc": row[9],
             }
             for row in rows
         ]
+
+    def mark_webhook_event_processed(self, *, provider: str, event_id: str) -> bool:
+        with self._connect() as con:
+            exists = con.execute(
+                "SELECT 1 FROM webhook_events WHERE provider=? AND event_id=?",
+                [provider, event_id],
+            ).fetchone()
+            if exists:
+                return False
+            con.execute(
+                "INSERT INTO webhook_events(provider, event_id, created_at_utc) VALUES (?, ?, ?)",
+                [provider, event_id, self._now()],
+            )
+            return True
 
     def add_experiment_event(
         self,
@@ -448,3 +554,11 @@ class BusinessStore:
                     self._now(),
                 ],
             )
+
+
+def _compute_next_billing(starts_at_utc: str) -> str:
+    try:
+        start_dt = datetime.fromisoformat(starts_at_utc.replace("Z", "+00:00"))
+    except ValueError:
+        start_dt = datetime.now(timezone.utc)
+    return (start_dt + timedelta(days=30)).isoformat()

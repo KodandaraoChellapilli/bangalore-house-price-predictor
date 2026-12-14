@@ -26,10 +26,40 @@ vi.mock('./services/api', () => ({
       features: ['Basic predictions'],
     },
   ]),
-  registerUser: vi.fn().mockResolvedValue({ token: 'test-token', email: 'test@example.com' }),
-  loginUser: vi.fn().mockResolvedValue({ token: 'test-token', email: 'test@example.com' }),
-  createCheckoutSession: vi.fn().mockResolvedValue({ mode: 'simulated', checkout_url: '' }),
-  getBillingHistory: vi.fn().mockResolvedValue({ payments: [], subscriptions: [] }),
+  registerUser: vi.fn().mockResolvedValue({
+    token: 'test-token',
+    user: { user_id: 'u_1', email: 'test@example.com', role: 'customer' },
+  }),
+  loginUser: vi.fn().mockResolvedValue({
+    token: 'test-token',
+    user: { user_id: 'u_1', email: 'test@example.com', role: 'customer' },
+  }),
+  createCheckoutSession: vi.fn().mockResolvedValue({ mode: 'simulated', checkout_url: null, session_id: 'sim_123' }),
+  completeSimulatedCheckout: vi.fn().mockResolvedValue({ status: 'ok', mode: 'simulated' }),
+  getBillingConfig: vi.fn().mockResolvedValue({
+    stripe_mode: 'simulated',
+    stripe_configured: false,
+    developer_testing_enabled: false,
+    autofill_supported: false,
+    test_card_guide: null,
+  }),
+  getCheckoutStatus: vi.fn().mockResolvedValue({
+    payment: {
+      payment_id: 'p_1',
+      plan_id: 'pro',
+      amount_inr: 1499,
+      status: 'pending',
+      provider: 'simulated',
+      mode: 'test',
+      created_at_utc: '2026-01-01T00:00:00Z',
+    },
+    subscription: { plan_id: 'free', status: 'active' },
+  }),
+  cancelSubscription: vi.fn().mockResolvedValue({ updated: true }),
+  getBillingHistory: vi.fn().mockResolvedValue({
+    history: [],
+    subscription: { plan_id: 'free', status: 'inactive' },
+  }),
   predictPrice: vi.fn().mockResolvedValue({
     predicted_price: 120,
     estimated_price: 120,
@@ -47,6 +77,6 @@ describe('App', () => {
     await waitFor(() => expect(screen.getByText(/MLOps Readiness/i)).toBeInTheDocument())
     expect(screen.getAllByText(/MLflow Tracking/i).length).toBeGreaterThan(0)
     expect(screen.getByText(/Kubernetes Ready/i)).toBeInTheDocument()
-    expect(screen.getByText(/estateiq-test/i)).toBeInTheDocument()
+    expect(screen.getByText(/Active model registry synced/i)).toBeInTheDocument()
   })
 })

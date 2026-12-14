@@ -96,6 +96,16 @@ def test_billing_plans_endpoint():
         assert isinstance(payload["plans"], list)
 
 
+def test_billing_config_endpoint():
+    app = _load_app()
+    with app.test_client() as client:
+        response = client.get("/billing/config")
+        assert response.status_code == 200
+        payload = response.get_json()
+        assert "stripe_mode" in payload
+        assert "developer_testing_enabled" in payload
+
+
 def test_billing_history_requires_auth():
     app = _load_app()
     with app.test_client() as client:
@@ -143,6 +153,24 @@ def test_auth_register_login_and_simulated_checkout_flow():
         history_payload = history.get_json()
         assert "history" in history_payload
         assert "subscription" in history_payload
+
+        cancel = client.post(
+            "/billing/subscription/cancel",
+            json={"immediate": False},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert cancel.status_code == 200
+        cancel_payload = cancel.get_json()
+        assert cancel_payload["updated"] is True
+
+        free_checkout = client.post(
+            "/billing/checkout-session",
+            json={"plan_id": "free"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert free_checkout.status_code == 200
+        free_payload = free_checkout.get_json()
+        assert free_payload["status"] == "activated"
 
 
 def test_ai_chat_fallback_response():

@@ -7,7 +7,14 @@ function Footer() {
         <div>
           <h3 className="font-display text-xl font-semibold text-white">EstateIQ</h3>
           <p className="mt-3 text-sm leading-relaxed text-slate-400">
-            Bangalore real estate intelligence platform with production ML pipelines and clean analytics.
+            Bengaluru Real Estate Intelligence. Explore smarter property valuations, market analytics, and
+            data-driven property insights.
+          </p>
+          <p className="mt-3 text-xs text-slate-500">
+            Property Valuation · Market Analytics · AI Property Assistant · Pricing Plans
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            About EstateIQ · Contact · Terms of Service · Privacy Policy · Cancellation Policy
           </p>
           <div className="mt-4 flex items-center gap-3">
             <a
@@ -34,7 +41,7 @@ function Footer() {
 
       <div className="mx-auto mt-8 w-full max-w-7xl border-t border-white/10 pt-5 text-xs text-slate-500">
         <p className="mb-2">
-          Terms · Privacy · Cancellation Policy · Contact: support@estateiq.local
+          Contact: support@estateiq.com
         </p>
         <p>&copy; 2026 EstateIQ Technologies · MLflow · Kubernetes · A/B Experiments</p>
       </div>

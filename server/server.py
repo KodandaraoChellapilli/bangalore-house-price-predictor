@@ -71,6 +71,7 @@ AB_CHALLENGER_PERCENT = float(os.environ.get("AB_CHALLENGER_PERCENT", "10"))
 APP_SECRET = os.environ.get("APP_SECRET_KEY", "estateiq-dev-secret")
 TOKEN_TTL_SECONDS = int(os.environ.get("AUTH_TOKEN_TTL_SECONDS", "604800"))
 serializer = URLSafeTimedSerializer(APP_SECRET)
+DEV_TESTING_MODE = os.environ.get("DEV_TESTING_MODE", "0") == "1"
 
 
 @app.before_request
@@ -197,6 +198,21 @@ def _current_user(required: bool = True):
         raise ValueError("Invalid token") from exc
 
 
+def _stripe_mode() -> str:
+    stripe_secret = os.environ.get("STRIPE_SECRET_KEY", "").strip()
+    if not stripe_secret:
+        return "simulated"
+    if stripe_secret.startswith("sk_test"):
+        return "test"
+    return "live"
+
+
+def _is_dev_testing_enabled() -> bool:
+    env_name = os.environ.get("ENVIRONMENT", "").strip().lower()
+    flask_debug = os.environ.get("FLASK_DEBUG", "0") == "1"
+    return DEV_TESTING_MODE or flask_debug or env_name in {"dev", "development", "local", "staging"}
+
+
 def _select_model_variant(request_id: str) -> str:
     variants = util.get_available_model_variants()
     has_challenger = "challenger" in variants
@@ -305,6 +321,28 @@ def billing_plans():
     return jsonify({"plans": business_store.get_plans()})
 
 
+@app.get("/billing/config")
+def billing_config():
+    mode = _stripe_mode()
+    dev_enabled = _is_dev_testing_enabled() and mode in {"test", "simulated"}
+    return jsonify(
+        {
+            "stripe_mode": mode,
+            "stripe_configured": mode != "simulated",
+            "developer_testing_enabled": dev_enabled,
+            "autofill_supported": False,
+            "test_card_guide": {
+                "card_number": "4242 4242 4242 4242",
+                "expiration": "Any future date",
+                "cvc": "Any 3 digits",
+                "postal_code": "Any valid postal code",
+            }
+            if dev_enabled
+            else None,
+        }
+    )
+
+
 @app.get("/billing/history")
 def billing_history():
     try:
@@ -314,6 +352,21 @@ def billing_history():
     history = business_store.get_payment_history(user["user_id"])
     subscription = business_store.get_subscription(user["user_id"])
     return jsonify({"history": history, "subscription": subscription})
+
+
+@app.get("/billing/entitlements")
+def billing_entitlements():
+    try:
+        user = _current_user(required=True)
+    except ValueError as exc:
+        return jsonify({"error": "unauthorized", "message": str(exc)}), 401
+    subscription = business_store.get_subscription(user["user_id"])
+    return jsonify(
+        {
+            "subscription": subscription,
+            "can_access_paid_features": bool(subscription.get("is_paid_active")),
+        }
+    )
 
 
 @app.post("/billing/checkout-session")
@@ -331,6 +384,18 @@ def billing_checkout_session():
         plan = business_store.get_plan(plan_id)
     except ValueError as exc:
         return jsonify({"error": "validation_error", "message": str(exc)}), 400
+    if plan_id == "free":
+        business_store.activate_subscription(user_id=user["user_id"], plan_id="free")
+        return jsonify(
+            {
+                "provider": "estateiq",
+                "mode": "internal",
+                "checkout_url": None,
+                "session_id": None,
+                "status": "activated",
+                "message": "Free plan activated immediately.",
+            }
+        )
 
     stripe_secret = os.environ.get("STRIPE_SECRET_KEY", "").strip()
     app_url = os.environ.get("APP_BASE_URL", "http://127.0.0.1:5173").rstrip("/")
@@ -340,16 +405,20 @@ def billing_checkout_session():
 
             stripe.api_key = stripe_secret
             session = stripe.checkout.Session.create(
-                mode="payment",
+                mode="subscription",
                 payment_method_types=["card"],
-                success_url=f"{app_url}/?checkout=success",
+                customer_email=user.get("email"),
+                billing_address_collection="required",
+                success_url=f"{app_url}/?checkout=success&session_id={{CHECKOUT_SESSION_ID}}",
                 cancel_url=f"{app_url}/?checkout=cancelled",
+                automatic_tax={"enabled": False},
                 line_items=[
                     {
                         "price_data": {
                             "currency": "inr",
                             "unit_amount": int(plan["price_inr_monthly"] * 100),
                             "product_data": {"name": f"EstateIQ {plan['name']} Plan"},
+                            "recurring": {"interval": "month"},
                         },
                         "quantity": 1,
                     }
@@ -364,6 +433,9 @@ def billing_checkout_session():
                 status="pending",
                 mode="test" if stripe_secret.startswith("sk_test") else "live",
                 provider_session_id=session.id,
+                provider_customer_id=session.customer if isinstance(session.customer, str) else None,
+                provider_subscription_id=session.subscription if isinstance(session.subscription, str) else None,
+                provider_payment_intent_id=session.payment_intent if isinstance(session.payment_intent, str) else None,
             )
             return jsonify(
                 {
@@ -371,6 +443,7 @@ def billing_checkout_session():
                     "mode": "test" if stripe_secret.startswith("sk_test") else "live",
                     "checkout_url": session.url,
                     "session_id": session.id,
+                    "status": "pending",
                 }
             )
         except Exception as exc:
@@ -394,9 +467,39 @@ def billing_checkout_session():
             "mode": "test",
             "checkout_url": None,
             "session_id": simulated_session_id,
+            "status": "pending",
             "message": "Stripe is not configured. Use simulated webhook to complete test flow.",
         }
     )
+
+
+@app.get("/billing/checkout-status")
+def billing_checkout_status():
+    session_id = request.args.get("session_id", "").strip()
+    if not session_id:
+        return jsonify({"error": "validation_error", "message": "session_id query parameter is required"}), 400
+    try:
+        user = _current_user(required=True)
+    except ValueError as exc:
+        return jsonify({"error": "unauthorized", "message": str(exc)}), 401
+    history = business_store.get_payment_history(user["user_id"])
+    payment = next((item for item in history if item.get("provider_session_id") == session_id), None)
+    if not payment:
+        return jsonify({"error": "not_found", "message": "Checkout session not found"}), 404
+    return jsonify({"payment": payment, "subscription": business_store.get_subscription(user["user_id"])})
+
+
+@app.post("/billing/subscription/cancel")
+@limiter.limit("20 per hour")
+def billing_subscription_cancel():
+    try:
+        user = _current_user(required=True)
+    except ValueError as exc:
+        return jsonify({"error": "unauthorized", "message": str(exc)}), 401
+    payload = _parse_payload()
+    immediate = bool(payload.get("immediate", False))
+    result = business_store.cancel_subscription(user_id=user["user_id"], immediate=immediate)
+    return jsonify(result)
 
 
 @app.post("/billing/webhook")
@@ -413,16 +516,44 @@ def billing_webhook():
             event = stripe.Webhook.construct_event(payload=payload, sig_header=sig_header, secret=stripe_webhook_secret)
         except Exception as exc:
             return jsonify({"error": "invalid_webhook", "message": str(exc)}), 400
+        event_id = event.get("id", "")
+        if event_id:
+            if not business_store.mark_webhook_event_processed(provider="stripe", event_id=event_id):
+                return jsonify({"status": "ok", "duplicate": True})
 
         if event["type"] == "checkout.session.completed":
             session = event["data"]["object"]
             record = business_store.update_payment_status(
                 provider_session_id=session.get("id", ""),
                 status="succeeded",
+                provider_event_id=event.get("id"),
+                provider_customer_id=session.get("customer"),
+                provider_subscription_id=session.get("subscription"),
                 provider_payment_intent_id=session.get("payment_intent"),
             )
             if record:
                 business_store.activate_subscription(user_id=record["user_id"], plan_id=record["plan_id"])
+        elif event["type"] in {"checkout.session.expired", "checkout.session.async_payment_failed"}:
+            session = event["data"]["object"]
+            business_store.update_payment_status(
+                provider_session_id=session.get("id", ""),
+                status="failed" if event["type"].endswith("failed") else "expired",
+                provider_event_id=event.get("id"),
+                provider_customer_id=session.get("customer"),
+                provider_subscription_id=session.get("subscription"),
+                provider_payment_intent_id=session.get("payment_intent"),
+            )
+        elif event["type"] == "customer.subscription.deleted":
+            session = event["data"]["object"]
+            customer_id = session.get("customer")
+            subscription_id = session.get("id")
+            # Keep payment history immutable and mark subscription end via active cancel flow if applicable.
+            # This event may arrive long after checkout; processing is idempotent.
+            LOGGER.info(
+                "stripe_subscription_deleted customer_id=%s subscription_id=%s",
+                customer_id,
+                subscription_id,
+            )
         return jsonify({"status": "ok"})
 
     # Simulated webhook path for sandbox testing when Stripe keys are absent.

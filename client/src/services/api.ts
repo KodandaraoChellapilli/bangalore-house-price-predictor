@@ -1,6 +1,7 @@
 import axios from 'axios'
 import type {
   AuthResponse,
+  BillingConfigResponse,
   BillingHistoryResponse,
   CheckoutResponse,
   HealthResponse,
@@ -70,18 +71,51 @@ export const getMonitoringSummary = async (): Promise<MonitoringSummaryResponse>
 }
 
 export const registerUser = async (email: string, password: string): Promise<AuthResponse> => {
-  const { data } = await api.post<AuthResponse>('/auth/register', { email, password })
-  return data
+  const { data } = await api.post<AuthResponse | { token: string; email?: string; user?: AuthResponse['user'] }>(
+    '/auth/register',
+    { email, password },
+  )
+  const responseEmail = 'email' in data ? data.email : undefined
+  const token = data?.token
+  const normalizedEmail = data?.user?.email ?? responseEmail ?? email
+  const normalizedUser = data?.user ?? { user_id: 'unknown', email: normalizedEmail, role: 'customer' }
+  if (!token) {
+    throw new Error('Registration response missing token')
+  }
+  return {
+    token,
+    user: normalizedUser,
+  }
 }
 
 export const loginUser = async (email: string, password: string): Promise<AuthResponse> => {
-  const { data } = await api.post<AuthResponse>('/auth/login', { email, password })
-  return data
+  const { data } = await api.post<AuthResponse | { token: string; email?: string; user?: AuthResponse['user'] }>(
+    '/auth/login',
+    { email, password },
+  )
+  const responseEmail = 'email' in data ? data.email : undefined
+  const token = data?.token
+  const normalizedEmail = data?.user?.email ?? responseEmail ?? email
+  const normalizedUser = data?.user ?? { user_id: 'unknown', email: normalizedEmail, role: 'customer' }
+  if (!token) {
+    throw new Error('Login response missing token')
+  }
+  return {
+    ...(data as Partial<AuthResponse>),
+    token,
+    user: normalizedUser,
+  }
 }
 
 export const getPlans = async () => {
   const { data } = await api.get<PlansResponse>('/billing/plans')
-  return data.plans
+  if (Array.isArray((data as unknown as { plans?: unknown }).plans)) {
+    return (data as PlansResponse).plans
+  }
+  if (Array.isArray(data as unknown)) {
+    return data as unknown as PlansResponse['plans']
+  }
+  return []
 }
 
 export const createCheckoutSession = async (planId: string): Promise<CheckoutResponse> => {
@@ -89,7 +123,35 @@ export const createCheckoutSession = async (planId: string): Promise<CheckoutRes
   return data
 }
 
+export const completeSimulatedCheckout = async (sessionId: string) => {
+  const { data } = await api.post<{ status: string; mode: string }>('/billing/webhook', {
+    session_id: sessionId,
+    status: 'succeeded',
+  })
+  return data
+}
+
 export const getBillingHistory = async (): Promise<BillingHistoryResponse> => {
   const { data } = await api.get<BillingHistoryResponse>('/billing/history')
+  return data
+}
+
+export const getBillingConfig = async (): Promise<BillingConfigResponse> => {
+  const { data } = await api.get<BillingConfigResponse>('/billing/config')
+  return data
+}
+
+export const getCheckoutStatus = async (sessionId: string) => {
+  const { data } = await api.get<{ payment: BillingHistoryResponse['history'][number]; subscription: BillingHistoryResponse['subscription'] }>(
+    '/billing/checkout-status',
+    {
+      params: { session_id: sessionId },
+    },
+  )
+  return data
+}
+
+export const cancelSubscription = async (immediate = false) => {
+  const { data } = await api.post('/billing/subscription/cancel', { immediate })
   return data
 }
