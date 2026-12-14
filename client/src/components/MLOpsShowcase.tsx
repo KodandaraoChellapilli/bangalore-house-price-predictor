@@ -2,12 +2,11 @@ import { motion } from 'framer-motion'
 import { Activity, GitBranch, ServerCog, ShieldCheck } from 'lucide-react'
 
 interface MLOpsShowcaseProps {
-  modelVersion: string | null
   abEnabled: boolean
   abPercent: number | null
 }
 
-function MLOpsShowcase({ modelVersion, abEnabled, abPercent }: MLOpsShowcaseProps) {
+function MLOpsShowcase({ abEnabled, abPercent }: MLOpsShowcaseProps) {
   return (
     <motion.section
       initial={{ opacity: 0, y: 14 }}
@@ -25,8 +24,8 @@ function MLOpsShowcase({ modelVersion, abEnabled, abPercent }: MLOpsShowcaseProp
             Production ML Platform
           </h2>
         </div>
-        <div className="font-mono-metric rounded-lg border border-[rgba(15,23,42,0.08)] bg-white px-3 py-2 text-xs text-slate-700 dark:border-[rgba(255,255,255,0.08)] dark:bg-[#0B1117]/70 dark:text-slate-300">
-          model · {modelVersion ?? 'loading'}
+        <div className="rounded-lg border border-[rgba(15,23,42,0.08)] bg-white px-3 py-2 text-xs text-slate-700 dark:border-[rgba(255,255,255,0.08)] dark:bg-[#0B1117]/70 dark:text-slate-300">
+          Active model registry synced
         </div>
       </div>
 

@@ -148,11 +148,17 @@ def evaluate_candidates(
             "neg_mae": "neg_mean_absolute_error",
             "neg_mse": "neg_mean_squared_error",
         }
-        cv_results = cross_validate(pipeline, x_train, y_train, cv=cv, scoring=scoring, n_jobs=-1)
-        pipeline.fit(x_train, y_train)
-        y_pred = pipeline.predict(x_test)
-        holdout_metrics = compute_regression_metrics(y_test, y_pred)
-        cv_rmse = float(np.sqrt(-np.mean(cv_results["test_neg_mse"])))
+        try:
+            cv_results = cross_validate(pipeline, x_train, y_train, cv=cv, scoring=scoring, n_jobs=-1)
+            pipeline.fit(x_train, y_train)
+            y_pred = pipeline.predict(x_test)
+            holdout_metrics = compute_regression_metrics(y_test, y_pred)
+            cv_rmse = float(np.sqrt(-np.mean(cv_results["test_neg_mse"])))
+        except Exception as exc:
+            # Some optional estimators can be incompatible with specific runtime versions.
+            # Skip the failing candidate but keep evaluating the remaining registry entries.
+            LOGGER.warning("Skipping model '%s' due to evaluation failure: %s", model_name, exc)
+            continue
 
         row = {
             "model_name": model_name,

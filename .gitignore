@@ -8,6 +8,8 @@ server/monitoring_data/
 server/estateiq.duckdb
 model/artifacts/run_*/
 coverage.xml
+.coverage
+.coverage.*
 .pytest_cache/
 client/coverage/
 client/node_modules/
