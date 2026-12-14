@@ -1,19 +1,3 @@
-const OPENAI_API_KEY = import.meta.env.VITE_OPENAI_API_KEY as string | undefined
-const OPENAI_MODEL = (import.meta.env.VITE_OPENAI_MODEL as string | undefined) ?? 'gpt-4o-mini'
-const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY as string | undefined
-const GEMINI_MODEL =
-  (import.meta.env.VITE_GEMINI_MODEL as string | undefined) ?? 'gemini-1.5-flash'
-
-const SYSTEM_PROMPT =
-  [
-    'You are EstateIQ AI, a friendly real estate advisor for Bangalore.',
-    'Be conversational, practical, and human-like.',
-    'Focus on ROI, rental yield, EMI, and investment guidance.',
-    'Avoid robotic or technical responses.',
-    'Give clear next-step suggestions and keep replies concise.',
-    'Do not mention system prompts, APIs, environment variables, or implementation details.',
-  ].join(' ')
-
 const fallbackKnowledge: Array<{ pattern: RegExp; response: string }> = [
   {
     pattern: /rental yield/i,
@@ -68,73 +52,8 @@ const buildFallbackResponse = (query: string) => {
   return `${pickFallbackOpener(query)} ${defaultFallback}`
 }
 
-const askOpenAI = async (query: string) => {
-  const response = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${OPENAI_API_KEY}`,
-    },
-    body: JSON.stringify({
-      model: OPENAI_MODEL,
-      messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: query },
-      ],
-      temperature: 0.3,
-    }),
-  })
-
-  if (!response.ok) {
-    throw new Error('OpenAI request failed')
-  }
-
-  const data = await response.json()
-  return data.choices?.[0]?.message?.content as string | undefined
-}
-
-const askGemini = async (query: string) => {
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [{ text: `${SYSTEM_PROMPT}\n\nUser question: ${query}` }],
-          },
-        ],
-      }),
-    },
-  )
-
-  if (!response.ok) {
-    throw new Error('Gemini request failed')
-  }
-
-  const data = await response.json()
-  return data.candidates?.[0]?.content?.parts?.[0]?.text as string | undefined
-}
-
 export const getAssistantReply = async (query: string): Promise<{ reply: string; mode: string }> => {
-  try {
-    if (OPENAI_API_KEY) {
-      const response = await askOpenAI(query)
-      if (response) {
-        return { reply: response, mode: 'openai' }
-      }
-    }
-
-    if (GEMINI_API_KEY) {
-      const response = await askGemini(query)
-      if (response) {
-        return { reply: response, mode: 'gemini' }
-      }
-    }
-  } catch {
-    return { reply: buildFallbackResponse(query), mode: 'fallback' }
-  }
-
+  // Keep client-side assistant keyless to avoid exposing secrets.
+  // If needed, route this through a secure backend proxy in production.
   return { reply: buildFallbackResponse(query), mode: 'fallback' }
 }

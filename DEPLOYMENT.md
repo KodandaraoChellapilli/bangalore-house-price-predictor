@@ -1,3 +1,66 @@
+## EstateIQ Deployment (Updated Production Path)
+
+This project now supports:
+
+- reproducible ML training and versioned artifacts (`model/artifacts/latest`)
+- hardened Flask API with `/predict`, `/model/info`, `/monitoring/*`
+- Dockerized frontend/backend services
+- CI validation workflows
+
+### 1) Train and package artifacts
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r model/requirements-train.txt
+python model/train_model.py
+```
+
+Ensure these are present before backend deploy:
+
+- `model/artifacts/latest/model_pipeline.joblib`
+- `model/artifacts/latest/model_info.json`
+- `model/artifacts/latest/feature_schema.json`
+- `model/columns.json`
+
+### 2) Backend deploy
+
+- Runtime: Python `3.11.9` recommended
+- Install command: `pip install -r server/requirements.txt`
+- Start command: `gunicorn --bind 0.0.0.0:$PORT server:app`
+- Required env vars:
+  - `PORT` (platform-supplied)
+  - `CORS_ORIGINS` (set your frontend origin)
+  - `RATE_LIMIT` (example: `500 per hour`)
+  - `PREDICT_RATE_LIMIT` (example: `120 per minute`)
+
+### 3) Frontend deploy
+
+- Root: `client`
+- Install: `npm install`
+- Build: `npm run build`
+- Set `VITE_API_BASE_URL=https://<your-backend-domain>`
+
+### 4) Docker deployment option
+
+```bash
+docker compose up --build
+```
+
+Frontend: `http://localhost:8080`  
+Backend: `http://localhost:5000`
+
+### 5) Post-deploy smoke checks
+
+1. `GET /health`
+2. `GET /model/info`
+3. `POST /predict` with valid payload
+4. `GET /monitoring/summary`
+
+Only mark deployment complete after these checks pass over HTTPS on live URLs.
+
+---
+
 # Deployment Guide
 
 ## Backend Deployment (Render / Railway / AWS EC2)

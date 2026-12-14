@@ -1,0 +1,13 @@
+.venv/
+.venv_ci/
+.venv_test/
+__pycache__/
+*.pyc
+mlruns/
+server/monitoring_data/
+server/estateiq.duckdb
+model/artifacts/run_*/
+coverage.xml
+.pytest_cache/
+client/coverage/
+client/node_modules/

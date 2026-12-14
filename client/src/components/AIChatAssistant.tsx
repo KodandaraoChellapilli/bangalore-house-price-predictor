@@ -80,16 +80,16 @@ function AIChatAssistant() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 14, scale: 0.98 }}
             transition={{ duration: 0.2 }}
-            className="mb-4 w-[min(92vw,390px)] overflow-hidden rounded-3xl border border-white/15 bg-slate-950/95 shadow-2xl shadow-cyan-500/10 backdrop-blur"
+            className="mb-4 w-[min(92vw,390px)] overflow-hidden rounded-2xl border border-[rgba(255,255,255,0.08)] bg-[#121A23]/95 shadow-xl backdrop-blur"
           >
-            <div className="flex items-center justify-between border-b border-white/10 bg-gradient-to-r from-cyan-500/10 to-indigo-500/10 px-4 py-3">
+            <div className="flex items-center justify-between border-b border-white/10 bg-[#0B1117]/70 px-4 py-3">
               <div className="flex items-center gap-2">
-                <div className="rounded-xl bg-cyan-500/15 p-2 text-cyan-300">
+                <div className="rounded-lg bg-[rgba(200,109,59,0.16)] p-2 text-[#EBA884]">
                   <Bot className="h-4 w-4" />
                 </div>
                 <div>
-                  <p className="text-sm font-semibold text-white">EstateIQ AI</p>
-                  <p className="text-xs text-slate-400">Real Estate Assistant</p>
+                  <p className="font-display text-sm font-semibold text-white">EstateIQ AI</p>
+                  <p className="text-xs text-slate-400">Advisory Assistant</p>
                 </div>
               </div>
               <button
@@ -108,8 +108,8 @@ function AIChatAssistant() {
                   key={message.id}
                   className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
                     message.role === 'assistant'
-                      ? 'bg-slate-800/70 text-slate-100'
-                      : 'ml-auto bg-cyan-400 text-slate-950'
+                      ? 'bg-[#0B1117]/75 text-slate-100'
+                      : 'ml-auto bg-[#C86D3B] text-white'
                   }`}
                 >
                   {message.content}
@@ -138,7 +138,7 @@ function AIChatAssistant() {
                     key={prompt}
                     type="button"
                     onClick={() => void sendMessage(prompt)}
-                    className="whitespace-nowrap rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-cyan-300 hover:text-cyan-200"
+                    className="whitespace-nowrap rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-[#EBA884] hover:text-[#EBA884]"
                   >
                     {prompt}
                   </button>
@@ -156,12 +156,12 @@ function AIChatAssistant() {
                   value={input}
                   onChange={(event) => setInput(event.target.value)}
                   placeholder="Ask about ROI, EMI, or locations..."
-                  className="h-10 flex-1 rounded-xl border border-white/15 bg-slate-900 px-3 text-sm text-white outline-none transition focus:border-cyan-300 focus:ring-2 focus:ring-cyan-300/30"
+                  className="h-10 flex-1 rounded-lg border border-white/15 bg-[#0B1117]/80 px-3 text-sm text-white outline-none transition focus:border-[#EBA884] focus:ring-2 focus:ring-[rgba(200,109,59,0.28)]"
                 />
                 <button
                   type="submit"
                   disabled={!canSend}
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 text-slate-950 transition hover:scale-[1.03] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-[#C86D3B] text-white transition hover:bg-[#B75D2C] disabled:cursor-not-allowed disabled:opacity-50"
                   aria-label="Send message"
                 >
                   <Send className="h-4 w-4" />
@@ -177,7 +177,7 @@ function AIChatAssistant() {
         whileTap={{ scale: 0.97 }}
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className="group inline-flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-cyan-400 to-indigo-500 text-slate-950 shadow-2xl shadow-cyan-500/35"
+        className="group inline-flex h-14 w-14 items-center justify-center rounded-full bg-[#C86D3B] text-white shadow-xl"
         aria-label="Open AI assistant"
       >
         {isOpen ? <X className="h-5 w-5" /> : <MessageCircle className="h-5 w-5" />}
@@ -187,7 +187,7 @@ function AIChatAssistant() {
           </span>
         )}
         {!isOpen && (
-          <span className="absolute -right-0.5 -top-0.5 rounded-full bg-slate-950 p-1 text-cyan-300">
+          <span className="absolute -right-0.5 -top-0.5 rounded-full bg-[#0B1117] p-1 text-[#EBA884]">
             <Sparkles className="h-3.5 w-3.5" />
           </span>
         )}
