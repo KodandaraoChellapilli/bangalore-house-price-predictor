@@ -21,11 +21,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
 
+      - name: Regenerate model artifacts for CI runtime
+        run: python model/train_model.py --cv-folds 3 --test-size 0.25
+
       - name: Run unit and integration tests
         run: pytest tests --maxfail=1 --disable-warnings --cov=server --cov=model --cov-report=xml
-
-      - name: Run ML pipeline smoke test
-        run: python model/train_model.py --cv-folds 3 --test-size 0.25
 
       - name: Upload backend coverage
         uses: actions/upload-artifact@v4

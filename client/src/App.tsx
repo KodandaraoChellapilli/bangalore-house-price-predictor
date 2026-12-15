@@ -32,7 +32,6 @@ function App() {
   const [predicting, setPredicting] = useState(false)
   const [estimatedPrice, setEstimatedPrice] = useState<number | null>(null)
   const [history, setHistory] = useState<PredictionHistoryItem[]>([])
-  const [modelVersion, setModelVersion] = useState<string | null>(null)
   const [modelInfo, setModelInfo] = useState<ModelInfoResponse | null>(null)
   const [monitoringSummary, setMonitoringSummary] = useState<MonitoringSummaryResponse | null>(null)
 
@@ -86,10 +85,8 @@ function App() {
       }
 
       if (infoResult.status === 'fulfilled') {
-        setModelVersion(infoResult.value.model.model_version)
         setModelInfo(infoResult.value)
       } else {
-        setModelVersion(null)
         setModelInfo(null)
       }
 
@@ -152,7 +149,6 @@ function App() {
       <main className="px-4 pb-12 sm:px-6 lg:px-8">
         <div className="mx-auto w-full max-w-7xl">
           <MLOpsShowcase
-            modelVersion={modelVersion}
             abEnabled={Boolean(modelInfo?.ab_testing?.enabled)}
             abPercent={modelInfo?.ab_testing?.challenger_percent ?? null}
           />
