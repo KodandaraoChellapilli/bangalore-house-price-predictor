@@ -125,7 +125,13 @@ def load_saved_artifacts() -> None:
     if _data_columns is None or _locations is None:
         _load_columns()
     if "primary" not in _models:
-        _load_primary_model()
+        try:
+            _load_primary_model()
+        except Exception:
+            # Keep API metadata endpoints available even when model deserialization fails
+            # due to runtime/library incompatibilities in CI or fresh environments.
+            LOGGER.exception("primary_model_load_failed")
+            _models["primary"] = None
     _sync_locations_from_pipeline_if_needed()
     if _model_info is None:
         _load_model_info()
@@ -196,7 +202,9 @@ def predict_price_for_variant(variant: str, location: str, sqft: float, bhk: int
         load_saved_artifacts()
     model = _models.get(variant)
     if model is None:
-        raise ValueError(f"Model variant '{variant}' is not available")
+        raise ValueError(
+            f"Model variant '{variant}' is unavailable. Rebuild model artifacts with model/train_model.py."
+        )
     if hasattr(model, "named_steps"):
         return _predict_with_pipeline(model=model, location=location, sqft=sqft, bhk=bhk, bath=bath)
     return _predict_with_legacy_matrix(model=model, location=location, sqft=sqft, bhk=bhk, bath=bath)
