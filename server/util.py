@@ -4,12 +4,17 @@ import json
 import logging
 import os
 import pickle
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List
 
 import joblib
 import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.linear_model import Lasso
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 LOGGER = logging.getLogger("estateiq.util")
 
@@ -21,6 +26,7 @@ _model_infos: Dict[str, Dict[str, object]] = {}
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 MODEL_DIR = BASE_DIR / "model"
+DATASET_FILE = BASE_DIR / "data" / "bengaluru_house_prices.csv"
 ARTIFACTS_DIR = MODEL_DIR / "artifacts" / "latest"
 COLUMNS_FILE = MODEL_DIR / "columns.json"
 PIPELINE_FILE = ARTIFACTS_DIR / "model_pipeline.joblib"
@@ -28,6 +34,77 @@ MODEL_INFO_FILE = ARTIFACTS_DIR / "model_info.json"
 FEATURE_SCHEMA_FILE = ARTIFACTS_DIR / "feature_schema.json"
 MODEL_FILE = MODEL_DIR / "bangalore_home_prices_model.pickle"
 MODEL_FILE_NOTEBOOK_NAME = MODEL_DIR / "banglore_home_prices_model.pickle"
+
+
+def _parse_total_sqft(value) -> float | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if "-" in text:
+        parts = text.split("-", 1)
+        try:
+            low = float(parts[0].strip())
+            high = float(parts[1].strip())
+            return (low + high) / 2.0
+        except (TypeError, ValueError):
+            return None
+    normalized = re.sub(r"[^\d.]+", "", text)
+    if not normalized:
+        return None
+    try:
+        return float(normalized)
+    except ValueError:
+        return None
+
+
+def _train_runtime_fallback_model() -> object:
+    if not DATASET_FILE.exists():
+        raise FileNotFoundError(f"Fallback training dataset missing at {DATASET_FILE}")
+    frame = pd.read_csv(DATASET_FILE)
+    if "bhk" not in frame.columns and "size" in frame.columns:
+        frame["bhk"] = (
+            frame["size"]
+            .astype(str)
+            .str.extract(r"(\d+)", expand=False)
+            .astype(float)
+        )
+    frame["location"] = frame.get("location", "").astype(str).str.strip().str.lower()
+    frame["total_sqft"] = frame.get("total_sqft").map(_parse_total_sqft)
+    frame["bath"] = pd.to_numeric(frame.get("bath"), errors="coerce")
+    frame["bhk"] = pd.to_numeric(frame.get("bhk"), errors="coerce")
+    frame["price"] = pd.to_numeric(frame.get("price"), errors="coerce")
+    frame = frame.dropna(subset=["total_sqft", "bath", "bhk", "location", "price"])
+    frame = frame[(frame["total_sqft"] > 100) & (frame["bath"] > 0) & (frame["bhk"] > 0)]
+    if frame.empty:
+        raise ValueError("Fallback training dataset produced no valid rows")
+
+    x = frame[["total_sqft", "bath", "bhk", "location"]]
+    y = frame["price"].astype(float)
+    preprocessor = ColumnTransformer(
+        transformers=[
+            ("num", StandardScaler(), ["total_sqft", "bath", "bhk"]),
+            ("cat", OneHotEncoder(handle_unknown="ignore"), ["location"]),
+        ]
+    )
+    pipeline = Pipeline(
+        steps=[
+            ("preprocessor", preprocessor),
+            ("model", Lasso(alpha=0.001, max_iter=10000)),
+        ]
+    )
+    pipeline.fit(x, y)
+    _model_infos["primary"] = {
+        "model_name": "runtime_fallback_lasso",
+        "model_version": f"runtime-fallback-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}",
+        "target": "price",
+        "currency": "INR",
+        "unit": "lakhs",
+        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "note": "Trained at runtime because bundled artifacts were incompatible or unavailable.",
+    }
+    return pipeline
 
 
 def _load_columns() -> None:
@@ -69,9 +146,16 @@ def _load_primary_model() -> None:
 
     # Backward compatibility fallback for legacy pickle artifact.
     model_path = MODEL_FILE if MODEL_FILE.exists() else MODEL_FILE_NOTEBOOK_NAME
-    with model_path.open("rb") as file:
-        _models["primary"] = pickle.load(file)
-    LOGGER.warning("Loaded primary legacy pickle model from %s", model_path)
+    try:
+        with model_path.open("rb") as file:
+            _models["primary"] = pickle.load(file)
+        LOGGER.warning("Loaded primary legacy pickle model from %s", model_path)
+        return
+    except Exception:
+        LOGGER.exception("legacy_pickle_load_failed")
+
+    _models["primary"] = _train_runtime_fallback_model()
+    LOGGER.warning("Loaded primary runtime fallback model trained from %s", DATASET_FILE)
 
 
 def _load_challenger_model_if_configured() -> None:
