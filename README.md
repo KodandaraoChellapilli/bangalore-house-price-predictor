@@ -1,558 +1,157 @@
-## EstateIQ - Production-Ready ML System
+# EstateIQ: Bangalore House Price Prediction
 
-EstateIQ is an end-to-end machine learning system for Bangalore house price prediction, upgraded for ML Engineering and MLOps portfolio use.
+An end-to-end machine learning system that estimates Bangalore property prices (INR lakhs) from area, bedrooms, bathrooms and locality. It covers data validation, model comparison, a Flask prediction API with monitoring, and a React + TypeScript web client.
 
-### Business Problem
+[Live demo](https://bangalore-house-price-predictor-nu.vercel.app) · [Deployment guide](DEPLOYMENT.md) · [Technical guide](docs/PROJECT_TECHNICAL_GUIDE.md)
 
-House pricing in Bangalore varies significantly by locality and property characteristics. EstateIQ estimates property price (INR lakhs) from:
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![scikit-learn](https://img.shields.io/badge/scikit--learn-F7931E?logo=scikitlearn&logoColor=white)
+![Flask](https://img.shields.io/badge/Flask-000000?logo=flask&logoColor=white)
+![React](https://img.shields.io/badge/React-TypeScript-61DAFB?logo=react&logoColor=black)
+![MLflow](https://img.shields.io/badge/MLflow-0194E2?logo=mlflow&logoColor=white)
 
-- `total_sqft`
-- `bhk`
-- `bath`
-- `location`
+## Problem
 
----
+Property prices in Bangalore vary heavily by locality and size, and listing prices are hard to sanity-check. EstateIQ gives buyers and analysts a quick, data-driven estimate for a given location, total square feet, BHK and bathroom count.
+
+## Solution
+
+1. **Data pipeline.** The raw Bengaluru listings CSV is schema-validated with Pandera, then cleaned and feature-engineered. This includes parsing ranged square footage, normalising BHK, outlier rules and one-hot location encoding.
+2. **Model selection.** Linear, Lasso, ElasticNet, Ridge and Random Forest are compared with cross-validation and a held-out test set. XGBoost is included when installed. The best model is saved as a single sklearn `Pipeline`, so training and inference share the same preprocessing.
+3. **Serving.** A Flask API validates requests (Pydantic), rate-limits, logs structured request IDs and exposes monitoring and drift summaries.
+4. **Client.** A React + TypeScript app calls the API, shows prediction history and charts, and displays API health and model version.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  A[Dataset CSV] --> B[Data Validation - Pandera]
-  B --> C[Preprocessing + Feature Engineering]
-  C --> D[Train/Test Split]
-  D --> E[Model Training + CV]
-  E --> F[Evaluation + Reports]
-  F --> G[MLflow Tracking]
-  E --> H[Versioned Artifacts]
+  A[Bengaluru listings CSV] --> B[Pandera validation]
+  B --> C[Cleaning and feature engineering]
+  C --> D[Train / test split]
+  D --> E[Model training and cross-validation]
+  E --> F[Evaluation reports]
+  E --> G[MLflow tracking]
+  E --> H[Versioned artifacts]
   H --> I[Flask API]
-  I --> J[React Frontend]
-  I --> K[Monitoring + Drift]
+  I --> J[React client]
+  I --> K[Monitoring and drift summary]
 ```
 
----
-
-## Repository Structure
-
-- `model/`: reproducible ML pipeline, evaluation, artifacts, MLflow integration
-- `server/`: Flask API, request validation, model loading, monitoring endpoints, rate limiting
-- `client/`: React + TypeScript UI with prediction flow and analytics
-- `tests/`: backend integration tests and ML unit tests
-- `.github/workflows/`: CI and deployment workflow templates
-- `docker-compose.yml`: local production-style multi-service runtime
-
----
-
-## ML Pipeline
-
-Pipeline files:
-
-- `model/preprocessing.py`
-- `model/evaluate_model.py`
-- `model/train_model.py`
-- `model/requirements-train.txt`
-
-Stages implemented:
-
-1. Data ingestion
-2. Data validation (Pandera)
-3. Cleaning + feature engineering
-4. Train/test split with reproducible seed
-5. Model training and CV (Linear, Ridge, Lasso, ElasticNet, RandomForest, XGBoost when available)
-6. Evaluation (`R2`, `MAE`, `MSE`, `RMSE`, `MAPE`)
-7. Residual + actual-vs-predicted reporting
-8. Per-location error analysis
-9. Artifact versioning and model registration metadata
-
-### Reproducibility
-
-- Configurable seed via `--random-seed`
-- Strict schema checks before training
-- Preprocessing fit only on training folds through sklearn `Pipeline`
-- Inference uses the same serialized pipeline artifact
-
----
-
-## Model Tracking and Artifacts
-
-Training output:
-
-- `model/artifacts/latest/model_pipeline.joblib`
-- `model/artifacts/latest/model_info.json`
-- `model/artifacts/latest/feature_schema.json`
-- `model/artifacts/latest/metrics.json`
-- `model/artifacts/latest/reports/model_comparison.csv`
-- `model/artifacts/latest/reports/residuals.png`
-- `model/artifacts/latest/reports/actual_vs_predicted.png`
-- `model/artifacts/latest/reports/per_location_error.csv`
-
-MLflow logs:
-
-- experiment name
-- model and hyperparameters
-- dataset fingerprint
-- metrics
-- run artifacts
-- git commit hash
-
----
-
-## Current Model Results
-
-Most recent training selected model: `lasso` (based on blended holdout and CV error stability).
-
-From latest `model_info.json`:
-
-- `R2`: `0.8505`
-- `MAE`: `18.4084`
-- `RMSE`: `43.9248`
-- `MAPE`: `0.2067`
-
-Dataset metadata:
-
-- raw rows: `13320`
-- cleaned rows: `7239`
-- location cardinality: `241`
-
----
-
-## Backend API (Flask)
-
-### Endpoints
-
-- `GET /health`
-- `GET /model/info`
-- `GET /get_location_names`
-- `POST /predict`
-- `POST /predict_home_price` (legacy compatibility)
-- `GET /monitoring/summary`
-- `GET /monitoring/drift`
-- `GET /openapi.json`
-- `GET /docs`
-
-### Production Improvements Added
-
-- Pydantic request validation
-- Structured logging with request IDs
-- Rate limiting (`flask-limiter`)
-- OpenAPI spec endpoint
-- Monitoring counters (requests, errors, invalid inputs, latency)
-- Prediction event logging and drift summary
-
-Prediction response includes:
-
-- predicted price
-- currency/unit
-- model version
-- timestamp
-- validation status
-
----
-
-## Frontend (React + TypeScript)
-
-Enhancements:
-
-- Preserved existing UX and prediction workflow
-- Uses new `/predict` and `/model/info` backend endpoints
-- API health + model version indicator in UI
-- Monitoring summary surfaced in dashboard
-- Currency-aware prediction metadata support
-- Removed direct client-side LLM key usage pattern in AI assistant service
-
----
-
-## Monitoring and Drift
-
-Monitoring data:
-
-- request count
-- error count and rate
-- invalid input count
-- average response time
-- prediction distribution
-- top locations
-
-Drift endpoint:
-
-- compares incoming feature distributions (`total_sqft`, `bhk`, `bath`) against training distribution proxies
-- explicitly reports input drift status only (not true model performance drift)
-
----
-
-## A/B Testing (Champion/Challenger)
-
-EstateIQ backend now supports model-level A/B routing with deterministic request bucketing:
-
-- champion variant: `primary`
-- challenger variant: optional `challenger` artifact via env config
-- response includes `model_variant` and `model_version`
-- monitoring summary includes `variant_distribution`
-
-Environment variables:
-
-- `AB_TESTING_ENABLED=1`
-- `AB_CHALLENGER_PERCENT=10`
-- `CHALLENGER_PIPELINE_PATH=<path to challenger joblib>`
-- `CHALLENGER_MODEL_INFO_PATH=<path to challenger model_info.json>`
-
----
-
-## Kubernetes Deployment
-
-Kubernetes manifests are included under `k8s/`:
-
-- namespace + configmap
-- backend deployment/service + HPA
-- frontend deployment/service
-- ingress
-- `kustomization.yaml`
-
-Apply to cluster:
-
-```bash
-kubectl apply -k k8s/
-```
-
-Update image references in deployment manifests before applying.
-
----
-
-## Testing
-
-### Python tests
-
-Run:
-
-```bash
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements-dev.txt
-pytest tests -q
-```
-
-Includes:
-
-- preprocessing validation tests
-- ML pipeline artifact-generation test
-- backend integration tests (`/health`, `/model/info`, `/predict`, invalid payloads, legacy endpoint)
-
-### Frontend tests
-
-Run:
-
-```bash
-cd client
-npm install
-npm run test:run
-```
-
-Includes:
-
-- prediction form validation and submit behavior
-- app-level rendering and API/model status UI checks
-
----
-
-## Docker
-
-### Build and run locally
-
-```bash
-docker compose up --build
-```
-
-Services:
-
-- backend: `http://localhost:5000`
-- frontend: `http://localhost:8080`
-
-### Verification
-
-- health: `GET http://localhost:5000/health`
-- predict: `POST http://localhost:5000/predict`
-
----
-
-## CI/CD
-
-Workflows:
-
-- `.github/workflows/ci.yml`
-  - Python deps install
-  - pytest
-  - ML smoke training run
-  - frontend test + type-check + build
-  - Docker image builds
-- `.github/workflows/deploy.yml`
-  - production build + deployment guard template
-  - designed to use GitHub Secrets and controlled branch strategy
-
----
-
-## Deployment Status
-
-Local production preparation is complete (pipeline, API hardening, tests, Docker, CI).
-
-Public deployment is **not performed in this environment** because account credentials/platform authorization are required.  
-Use `DEPLOYMENT.md` plus CI workflows to deploy safely with real secrets and post-deploy health checks.
-
----
-
-## Security Notes
-
-- no API keys committed
-- environment-variable based config
-- backend input validation and error sanitization
-- CORS configurable through `CORS_ORIGINS`
-- rate limits enabled for prediction endpoints
-
----
-
-## Known Limitations
-
-- drift uses proxy baseline statistics; true model degradation needs delayed ground-truth labels
-- Docker image build could not be executed here because Docker daemon was unavailable locally
-- optional AI assistant is keyless fallback-only in frontend until a secure backend proxy is added
-
----
-
-## Future Improvements
-
-- champion/challenger online evaluation and canary rollouts
-- feature store and dataset version registry
-- model signature + input example in MLflow model logging
-- persistent observability stack (Prometheus/Grafana/OpenTelemetry)
-- automated retraining workflows and label backfill evaluation
-
----
-
-> Legacy project README content from the initial version remains below for historical context.
-# Bangalore Housing Price Prediction SaaS
-
-Production-style end-to-end machine learning web app that predicts Bangalore house prices from:
-- Total square feet
-- BHK
-- Bathrooms
-- Location
-
-Tech stack:
-- Frontend: React + TypeScript + Vite + Tailwind CSS + Axios + Framer Motion
-- Backend: Flask + Flask-CORS
-- ML: Scikit-learn + NumPy + Pandas (model artifact loaded from pickle)
-
-This project reuses the same modeling logic from your notebook (`FirstHousingprice (1) (1).ipynb`) with the same:
-- cleaning steps
-- feature engineering
-- outlier rules
-- one-hot encoding behavior
-- feature column order
-
-## Project Structure
+## Results
+
+Latest committed training run (`model/artifacts/latest/model_info.json`, model `estateiq-20261214T201627Z`, seed 42, 25% test split, 3-fold CV):
+
+| Metric (selected model: Lasso) | Test set |
+|---|---|
+| R² | 0.851 |
+| MAE | 18.15 lakhs |
+| RMSE | 41.52 lakhs |
+| MAPE | 20.5% |
+
+Dataset: 13,320 raw rows, 7,239 after cleaning, 241 distinct locations.
+
+Model comparison (`model/artifacts/latest/reports/model_comparison.csv`):
+
+| Model | CV R² | Test R² | Test RMSE (lakhs) |
+|---|---|---|---|
+| Linear regression | 0.824 | 0.851 | 41.62 |
+| **Lasso** | 0.824 | **0.851** | **41.52** |
+| ElasticNet | 0.821 | 0.847 | 42.15 |
+| Random forest | 0.798 | 0.643 | 64.31 |
+| Ridge | 0.666 | 0.761 | 52.63 |
+
+Notes:
+- The linear models are close, and Lasso edges ahead on test RMSE. Random Forest and Ridge perform clearly worse in this configuration and were not tuned further.
+- The committed artifact was produced with the CI settings (`--cv-folds 3 --test-size 0.25`). The default training script uses 5 folds and a 20% test split, so re-running it will give slightly different numbers.
+- Diagnostic plots are generated to `model/artifacts/latest/reports/` (`residuals.png`, `actual_vs_predicted.png`) along with a per-location error table.
+
+## Tech stack
+
+| Area | Tools |
+|---|---|
+| ML | Python, pandas, NumPy, scikit-learn, Pandera, MLflow |
+| API | Flask, Pydantic, flask-limiter |
+| Client | React, TypeScript, Vite, Tailwind CSS, Chart.js, Framer Motion, Vitest |
+| Delivery | Docker Compose, Kubernetes manifests, GitHub Actions |
+
+## Repository layout
 
 ```text
-HousingPriceModel/
-├── client/
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── Navbar.tsx
-│   │   │   ├── Hero.tsx
-│   │   │   ├── PredictionForm.tsx
-│   │   │   ├── PriceResult.tsx
-│   │   │   ├── LoadingSpinner.tsx
-│   │   │   └── Footer.tsx
-│   │   ├── services/
-│   │   │   └── api.ts
-│   │   ├── types/
-│   │   │   └── types.ts
-│   │   ├── App.tsx
-│   │   ├── main.tsx
-│   │   └── index.css
-│   ├── .env.example
-│   ├── package.json
-│   ├── vite.config.ts
-│   └── tsconfig.json
-├── server/
-│   ├── server.py
-│   ├── util.py
-│   ├── requirements.txt
-│   └── .env.example
-├── model/
-│   ├── train_model.py
-│   ├── bangalore_home_prices_model.pickle
-│   ├── banglore_home_prices_model.pickle
-│   └── columns.json
-├── data/
-│   └── bengaluru_house_prices.csv
-├── DEPLOYMENT.md
-└── README.md
+model/       training pipeline, preprocessing, evaluation, explainability, artifacts
+  experiments/   exploratory scripts (PyTorch, Kalman filter, RL simulation)
+server/      Flask API, request schemas, monitoring, billing and auth modules
+client/      React + TypeScript web app
+data/        Bengaluru house prices dataset
+tests/       preprocessing, training-pipeline and API tests
+k8s/         Kubernetes manifests (namespace, deployments, HPA, ingress)
+docs/        technical and operations notes
+scripts/     helper scripts for training, tests and deployment
 ```
 
-## Features
+## Getting started
 
-- Dark themed modern SaaS-style UI
-- Glassmorphism cards and gradient backgrounds
-- Responsive layout for mobile/desktop
-- Location list loaded from backend API on page load
-- Prediction form validation
-- Loading spinner + skeleton loading states
-- Toast notifications for success and failure
-- Animated transitions using Framer Motion
-- Dark/light mode toggle
-- Prediction history persisted in localStorage
-- Trend chart using Chart.js (`react-chartjs-2`)
-
-## API Endpoints
-
-### `GET /get_location_names`
-Response:
-```json
-{
-  "locations": ["1st phase jp nagar", "indira nagar", "whitefield"]
-}
-```
-
-### `POST /predict_home_price`
-Request body:
-```json
-{
-  "total_sqft": 1200,
-  "bhk": 2,
-  "bath": 2,
-  "location": "indira nagar"
-}
-```
-
-Response:
-```json
-{
-  "estimated_price": 125.67
-}
-```
-
-## Local Setup
-
-## 1) Train model artifacts from notebook-equivalent pipeline
-
-The script below reproduces the notebook preprocessing and exports:
-- `model/bangalore_home_prices_model.pickle`
-- `model/banglore_home_prices_model.pickle` (notebook-compatible filename)
-- `model/columns.json` (auto-generated with lowercased feature order)
+Requirements: Python 3.11+, Node.js 18+.
 
 ```bash
-python model/train_model.py
-```
-
-## 2) Backend setup
-
-```bash
-cd server
+# 1. Python environment
 python -m venv .venv
-```
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
 
-Windows:
-```bash
-.venv\Scripts\activate
-```
+# 2. Train (writes model/artifacts/latest/)
+python model/train_model.py --random-seed 42 --cv-folds 5 --test-size 0.2
 
-macOS/Linux:
-```bash
-source .venv/bin/activate
-```
+# 3. Run the API (http://127.0.0.1:5000)
+cp server/.env.example server/.env
+python server/server.py
 
-Install packages:
-```bash
-pip install -r requirements.txt
-```
-
-Run server:
-```bash
-python server.py
-```
-
-Backend runs on `http://127.0.0.1:5000`.
-
-## 3) Frontend setup
-
-```bash
+# 4. Run the client (http://127.0.0.1:5173)
 cd client
-npm install
-```
-
-Create `.env` from example:
-```bash
 cp .env.example .env
-```
-On Windows PowerShell:
-```bash
-Copy-Item .env.example .env
-```
-
-Run frontend:
-```bash
+npm install
 npm run dev
 ```
 
-Frontend runs on `http://127.0.0.1:5173`.
+With Docker: `docker compose up --build` (API on port 5000, client on port 8080).
 
-## Environment Variables
+### Example request
 
-### Frontend (`client/.env`)
-- `VITE_API_BASE_URL`: backend base URL (example: `http://127.0.0.1:5000`)
+```bash
+curl -X POST http://127.0.0.1:5000/predict \
+  -H "Content-Type: application/json" \
+  -d '{"total_sqft": 1200, "bhk": 2, "bath": 2, "location": "indira nagar"}'
+```
 
-### Backend (`server/.env` optional)
-- `PORT`: Flask port (default `5000`)
+The response contains the predicted price (INR lakhs), model version, variant and timestamp.
 
-## Deployment
+### API overview
 
-Detailed deployment instructions are available in `DEPLOYMENT.md`.
+| Endpoint | Purpose |
+|---|---|
+| `GET /health`, `GET /model/info` | service status, active model metadata |
+| `GET /get_location_names` | supported localities |
+| `POST /predict` | price estimate (`/predict_home_price` kept for legacy clients) |
+| `GET /monitoring/summary`, `GET /monitoring/drift` | request metrics, input-drift summary |
+| `GET /experiments/ab/results` | champion/challenger results (when `AB_TESTING_ENABLED=1`) |
 
-## Frontend Architecture (Interview Explanation)
+The server also contains optional auth, billing (Stripe, only active when keys are set) and AI-chat routes. See `server/.env.example` for configuration. No secrets are committed.
 
-- `App.tsx` is the orchestrator:
-  - loads locations on mount
-  - manages prediction request state
-  - persists and restores prediction history
-  - passes typed props to presentational components
-- `services/api.ts` centralizes HTTP logic using an Axios instance.
-- `types/types.ts` ensures strongly typed request/response contracts.
-- Components are modular:
-  - `Navbar`: branding + theme toggle
-  - `Hero`: marketing heading and value proposition
-  - `PredictionForm`: validated user input workflow
-  - `PriceResult`: prediction output + trend + history
-  - `Footer`: product footer
+## Testing
 
-## Backend Architecture (Interview Explanation)
+```bash
+pytest tests -q            # backend and ML tests
+cd client && npm run test:run   # frontend tests
+```
 
-- `server.py` hosts API routes and request validation.
-- `util.py` handles model artifact loading and prediction logic.
-- Artifacts are loaded once in memory to avoid repeated disk I/O.
-- API returns clean JSON responses and HTTP 400 on invalid inputs.
+GitHub Actions (`.github/workflows/ci.yml`) retrains with a smoke configuration, runs both test suites, type-checks and builds the client, and builds Docker images.
 
-## End-to-End Request Lifecycle
+## Limitations
 
-1. User submits the form on frontend.
-2. `PredictionForm` sends typed payload to `predictPrice()` in API service.
-3. Axios performs POST to Flask `/predict_home_price`.
-4. Flask validates payload and calls `util.get_estimated_price()`.
-5. Utility builds NumPy feature vector and executes model prediction.
-6. Backend returns `estimated_price` JSON.
-7. Frontend shows result card, pushes to local history, updates chart, and shows toast.
+- Drift monitoring compares incoming inputs with training-set statistics. It does not measure true model degradation, which would need labelled outcomes.
+- Predictions come from a tabular linear model on public listing data. Treat them as rough estimates, not valuations.
+- Docker images and the Kubernetes manifests have not been verified end to end. Update image references in `k8s/` before applying.
+- The live demo hosts the client. The API URL it uses depends on your deployment settings.
 
-## ML Prediction Workflow
+## License
 
-- `columns.json` defines feature ordering.
-- Model expects vector format:
-  - index 0: `sqft`
-  - index 1: `bath`
-  - index 2: `bhk`
-  - remaining one-hot encoded locations
-- Unknown location fallback keeps one-hot vector all zeros.
-
-## Real-world Production Considerations
-
-- Add API authentication/rate limiting before public exposure.
-- Add monitoring (request logs, model latency, error rates).
-- Version model artifacts and support rollback.
-- Add data drift checks and retraining pipeline.
-- Move localStorage history to database for multi-device persistence.
+No license file is included yet. All rights reserved by the author until one is added.
