@@ -59,9 +59,13 @@ def _load_model_info() -> None:
 
 def _load_primary_model() -> None:
     if PIPELINE_FILE.exists():
-        _models["primary"] = joblib.load(PIPELINE_FILE)
-        LOGGER.info("Loaded primary model pipeline from %s", PIPELINE_FILE)
-        return
+        try:
+            _models["primary"] = joblib.load(PIPELINE_FILE)
+            LOGGER.info("Loaded primary model pipeline from %s", PIPELINE_FILE)
+            return
+        except Exception:
+            LOGGER.exception("primary_pipeline_load_failed")
+            LOGGER.warning("Falling back to legacy pickle model artifact.")
 
     # Backward compatibility fallback for legacy pickle artifact.
     model_path = MODEL_FILE if MODEL_FILE.exists() else MODEL_FILE_NOTEBOOK_NAME
